@@ -1,0 +1,52 @@
+/* What is particular to this game.  The runtime (src/rt) calls these hooks.
+ *
+ * game_main is the launcher.  A game that is one DOS program just runs it;
+ * a game with a DOS launcher (a menu program, a batch file, MCP.EXE in
+ * Alien Odyssey) gets that launcher rewritten here: rt_run_program(name,
+ * args) runs one program on fresh guest memory and returns its exit code.
+ * See libs/examples/main_odyssey.c (mcp()) for a six-program chain driven
+ * by exit codes, with save-slot and password arguments. */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include "rt.h"
+
+void game_main(int state)
+{
+    (void)state;   /* --state <hex>: free for the launcher (Alien Odyssey: which program/save to start with) */
+    rt_run_program(GAME_FIRST_PROGRAM, "");
+}
+
+/* a program is about to start on fresh memory: reset library state */
+void game_program_start(const char *name)
+{
+    (void)name;
+#if HAVE_AIL || HAVE_SOS
+    sound_reset();
+#endif
+#if HAVE_HIRES3D
+    { extern void hires3d_reset(void); hires3d_reset(); }
+#endif
+#if HAVE_HDTEXT
+    hdtext_reset();
+#endif
+}
+
+const char *game_controls_text(void)
+{
+    return "The game's own controls, as on DOS.\n\n"
+           "PC: Alt+Enter switches fullscreen; in a window the menu bar has the video options.";
+}
+
+const char *game_about_text(void)
+{
+    return GAME_TITLE " - PC Native\n\n"
+           "The DOS game's code converted to native Windows code, running on a PC\n"
+           "runtime that replaces DOS, the extender, and the sound and video hardware.\n\n"
+           "Fan preservation project - you need your own copy of the game.";
+}
+
+/* game items in the Input menu (ids from 2000), e.g. switching the game's
+   own control setting in its config file - see the Alien Odyssey port */
+void game_menu_build(void *input_menu) { (void)input_menu; }
+void game_menu_update(void *menu) { (void)menu; }
+int game_menu_command(int id) { (void)id; return 0; }

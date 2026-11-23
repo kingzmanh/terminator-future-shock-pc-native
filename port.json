@@ -1,0 +1,21 @@
+{
+  "title": "The Terminator: Future Shock",
+  "short": "tfshock",
+  "id": "TheTerminatorFutureShock",
+  "env": "TF_",
+  "programs": [
+    {
+      "tag": "shock",
+      "exe": "../SHOCK.EXE",
+      "load": "hd\\SHOCK.EXE",
+      "dospath": "C:\\SHOCK.EXE"
+    }
+  ],
+  "libs": [
+    "hmi_sos"
+  ],
+  "cd_files": [
+    "SHOCK/GAMEDATA/MDMDMAPS.BSA"
+  ],
+  "icon_lbm": ""
+}

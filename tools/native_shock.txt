@@ -1,0 +1,4 @@
+# Functions of ..\SHOCK.EXE replaced by native PC code (src/rt/native*.c).
+# <hex address> <C function> [wrap]   ("wrap": the original stays callable via rt_wrap_orig)
+41adb1 N_tf_timer_chain
+471dc8 N_tf_vid_block wrap
