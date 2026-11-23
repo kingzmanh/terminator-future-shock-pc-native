@@ -1,0 +1,16 @@
+gamedata/
+game/
+src/gen/
+re/*/ghidra_proj/
+re/*/*_pe.exe
+shots/
+build/
+dist/
+*.exe
+*.log
+re/
+libs/examples/
+src_media/
+*.raw
+viddump*
+re/*/ghidra/

@@ -70,7 +70,8 @@ static size_t wide_size;
 static int want_scale(void)
 {
     extern int opt_scale;
-    int n = opt_scale < 1 ? 1 : opt_scale > MAX_N ? MAX_N : opt_scale;
+    if (opt_scale > MAX_N) opt_scale = MAX_N;     /* the kit's default 4 -> this engine's best, shown in the menu */
+    int n = opt_scale < 1 ? 1 : opt_scale;
     while (n > 1 && SH * n > ROWTAB_N) n--;
     return n;
 }
