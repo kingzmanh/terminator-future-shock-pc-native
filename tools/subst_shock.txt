@@ -35,7 +35,7 @@
 533620 0x48e0a0 (rt_hr_span ? rt_hr_span : 0x48e0a0u)
 533748 0x48e0a0 (rt_hr_span ? rt_hr_span : 0x48e0a0u)
 # particle projection 43e7b6: screen bounds of the 3D view
-43e80d 0x140 (0x140u * rt_hr_n)
+43e80d 0x140 (rt_hr_w * rt_hr_n)
 43e814 0xa0 (0xa0u * rt_hr_n)
 # game options (src/game/options.c): damage radius, start brightness
 439f3e 0x1130 tf_damage_radius

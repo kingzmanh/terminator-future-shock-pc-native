@@ -1139,6 +1139,16 @@ void video_present(int force)
         const u8 *hm;
         hires3d_lo = src; hires3d_lo_w = video_w; hires3d_lo_h = video_h;   /* the picture the layer goes over */
         { extern void hires_test_shot(void) __attribute__((weak)); if (hires_test_shot) hires_test_shot(); }
+        /* a wider frame than the game's own (true widescreen, palettized game):
+           the port composes the whole picture (wide N x 3D + the game's 1x HUD)
+           and gives its shape - shown as it is */
+        extern int hires_wide_frame(const u32 *pal, const u32 **pix, int *w, int *h, double *aspect) __attribute__((weak));
+        const u32 *wp; int ww, wh; double wa;
+        if (d3d_ok && hires_wide_frame && hires_wide_frame(pal32, &wp, &ww, &wh, &wa)) {
+            present_aspect = wa;
+            d3d_present(wp, ww, wh, NULL, 0, 0, NULL, 0, 0);
+            present_aspect = 0;
+        } else
         if (d3d_ok && hires3d_frame && hires3d_frame(&hp, &hm, &hw, &hh)) {   /* the layer covers the whole screen at N x */
             if (rgb_hi_n < hw * hh) { free(rgb_hi); rgb_hi = malloc((size_t)hw * hh * 4); rgb_hi_n = hw * hh; }
             for (int i = 0; i < hw * hh; i++) rgb_hi[i] = hm[i] ? pal32[hp[i]] : (pal32[hp[i]] & 0x00ffffffu);
