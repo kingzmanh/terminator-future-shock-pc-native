@@ -213,6 +213,7 @@ void N_hr_end(void)
 /* 47a5a0: screen update - never leave the block switched (safety) */
 void N_hr_flush(void)
 {
+    { extern void tf_options_frame(void); tf_options_frame(); }
     if (active) { rt_log("hires: pass not closed before the flush\n"); hr_finish(); }
     rt_wrap_orig("N_hr_flush", NULL)();
 }

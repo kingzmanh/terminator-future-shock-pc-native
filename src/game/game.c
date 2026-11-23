@@ -67,5 +67,9 @@ const char *game_about_text(void)
 /* game items in the Input menu (ids from 2000), e.g. switching the game's
    own control setting in its config file - see the Alien Odyssey port */
 void game_menu_build(void *input_menu) { (void)input_menu; }
-void game_menu_update(void *menu) { (void)menu; }
-int game_menu_command(int id) { (void)id; return 0; }
+void tf_options_update(void *menu);
+int tf_options_command(int id);
+void tf_options_menu_build(void *video_menu);
+void game_menu_update(void *menu) { tf_options_update(menu); }
+void game_video_menu_build(void *video_menu) { tf_options_menu_build(video_menu); }
+int game_menu_command(int id) { return tf_options_command(id); }

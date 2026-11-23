@@ -84,6 +84,7 @@ static inline void VWR8(u32 a, u32 v)
    recompiler turns listed constants into expressions of these
    (tools/subst_<mod>.txt) */
 extern u32 rt_hr_n, rt_hr_k, rt_hr_rowtab, rt_hr_span;
+extern u32 tf_damage_radius, tf_start_bright;   /* Future Shock game options (src/game/options.c, tools/subst_shock.txt) */
 extern u32 rt_hr_w, rt_hr_on;   /* internal resolution: the frame's width at 1x (320, wider for widescreen) and whether the N x / wide frame is being drawn */
 u32 rt_nearz(u32 addr);       /* (src/game/hires.c) widescreen: the depth to project with, kept off the camera plane */
 extern u32 rt_game_var[8];   /* free for the game (src/game) - e.g. a menu length in a substituted constant */

@@ -1,0 +1,126 @@
+/* Game options from the 2014 "graphics patch" (TFS_ptch.exe, for SHOCK.EXE
+ * v1.30), done at run time instead of editing the exe.  The tool wrote:
+ *   draw distance (PVR)  file 0xAE8CC = 46c828: 2432 (original), 2944, 3456, 3968
+ *   shade distance (SVR) file 0xAE8D4 = 46c830: 1232, 2000 (original), 3024, 4048
+ *   damage radius (DR)   file 0x7BFE4 = immediate of "cmp ecx,1130h" at 439f3e:
+ *                        4400 (original), 2000 = the AI radius ("Bound AI"),
+ *                        or max(PVR, SVR) ("Bound with S(P)VR")
+ *   start brightness     file 0x72C3E = high byte of "mov [4756d4],1C00h" at
+ *                        430b93: 1Ch original; the tool always wrote 25h, or 3Fh
+ *                        with "Brightness=MAX" (F7/F8 still change it in game)
+ * The author's reason for the damage fix: DR is far larger than the 2000 units
+ * at which enemies wake up, so the player could kill enemies that had not
+ * reacted yet, and debris of flying enemies killed out there froze in the air.
+ *
+ * The two immediates are runtime expressions (tools/subst_shock.txt);
+ * PVR/SVR sit in a table the engine reads (no code writes it) - set at every
+ * screen update.  ini [game]: DamageRadius 0/1/2, DrawDistance 0..3,
+ * ShadeDistance 0..3, StartBrightness 0/1/2.  Defaults: the damage fix on
+ * (the user's call: the installer/port applies both fixes), the rest original. */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include "rt.h"
+
+extern int settings_int(const char *sec, const char *key, int def, int lo, int hi);
+extern void settings_set_int(const char *sec, const char *key, int v);
+
+static const u32 pvr_v[4] = { 2432, 2944, 3456, 3968 };
+static const u32 svr_v[4] = { 1232, 2000, 3024, 4048 };
+static const u32 bright_v[3] = { 0x1c00, 0x2500, 0x3f00 };
+
+u32 tf_damage_radius = 0x1130;      /* subst 439f3e */
+u32 tf_start_bright = 0x1c00;       /* subst 430b93 */
+
+static int o_dr = -1, o_pvr, o_svr, o_br;
+
+static void load(void)
+{
+    o_dr = settings_int("game", "DamageRadius", 1, 0, 2);
+    o_pvr = settings_int("game", "DrawDistance", 0, 0, 3);
+    o_svr = settings_int("game", "ShadeDistance", 1, 0, 3);
+    o_br = settings_int("game", "StartBrightness", 0, 0, 2);
+}
+
+static void compute(void)
+{
+    if (o_dr < 0) load();
+    u32 p = pvr_v[o_pvr], s = svr_v[o_svr];
+    tf_damage_radius = o_dr == 0 ? 0x1130 : o_dr == 1 ? 2000 : (p > s ? p : s);
+    tf_start_bright = bright_v[o_br];
+}
+
+/* every screen update (src/game/hires.c N_hr_flush) */
+void tf_options_frame(void)
+{
+    compute();
+    WR32(0x46c828, pvr_v[o_pvr]);
+    WR32(0x46c830, svr_v[o_svr]);
+}
+
+const char *game_default_ini(void)
+{
+    return "\r\n[game]\r\n"
+           "; Fixes and options from the 2014 graphics patch (TFS_ptch.exe), applied by the port:\r\n"
+           "; DamageRadius: 0 = original (4400), 1 = the enemies' AI radius (2000, fixes kills of\r\n"
+           ";   enemies that have not reacted yet and frozen debris), 2 = the draw distance\r\n"
+           "DamageRadius=1\r\n"
+           "; DrawDistance: 0 = original (2432), 1 = 2944, 2 = 3456, 3 = 3968\r\n"
+           "DrawDistance=0\r\n"
+           "; ShadeDistance (drawn at full brightness up to): 0 = 1232, 1 = original (2000), 2 = 3024, 3 = 4048\r\n"
+           "ShadeDistance=1\r\n"
+           "; StartBrightness: 0 = original, 1 = brighter (the patch), 2 = maximum (F7/F8 change it in game)\r\n"
+           "StartBrightness=0\r\n";
+}
+
+#define ID_DR    2000   /* +0..2 */
+#define ID_PVR   2010   /* +0..3 */
+#define ID_SVR   2020   /* +0..3 */
+#define ID_BR    2030   /* +0..2 */
+
+void tf_options_menu_build(void *video_menu)
+{
+    HMENU m = (HMENU)video_menu, g = CreatePopupMenu(), dr = CreatePopupMenu(), pv = CreatePopupMenu(),
+          sv = CreatePopupMenu(), br = CreatePopupMenu();
+    AppendMenuW(dr, MF_STRING, ID_DR + 0, L"Original  (4400)");
+    AppendMenuW(dr, MF_STRING, ID_DR + 1, L"Enemies' AI radius  (2000 - the fix, default)");
+    AppendMenuW(dr, MF_STRING, ID_DR + 2, L"Draw distance");
+    AppendMenuW(pv, MF_STRING, ID_PVR + 0, L"Original  (2432)");
+    AppendMenuW(pv, MF_STRING, ID_PVR + 1, L"2944");
+    AppendMenuW(pv, MF_STRING, ID_PVR + 2, L"3456");
+    AppendMenuW(pv, MF_STRING, ID_PVR + 3, L"3968");
+    AppendMenuW(sv, MF_STRING, ID_SVR + 0, L"1232");
+    AppendMenuW(sv, MF_STRING, ID_SVR + 1, L"Original  (2000)");
+    AppendMenuW(sv, MF_STRING, ID_SVR + 2, L"3024");
+    AppendMenuW(sv, MF_STRING, ID_SVR + 3, L"4048");
+    AppendMenuW(br, MF_STRING, ID_BR + 0, L"Original");
+    AppendMenuW(br, MF_STRING, ID_BR + 1, L"Brighter  (the patch)");
+    AppendMenuW(br, MF_STRING, ID_BR + 2, L"Maximum");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)dr, L"&Damage radius");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)pv, L"D&raw distance");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)sv, L"&Shading distance");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)br, L"Start &brightness  (next mission start)");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)g, L"&Game fixes  (2014 graphics patch)");
+}
+
+void tf_options_update(void *menu)
+{
+    HMENU m = (HMENU)menu;
+    if (o_dr < 0) load();
+    CheckMenuRadioItem(m, ID_DR, ID_DR + 2, ID_DR + o_dr, MF_BYCOMMAND);
+    CheckMenuRadioItem(m, ID_PVR, ID_PVR + 3, ID_PVR + o_pvr, MF_BYCOMMAND);
+    CheckMenuRadioItem(m, ID_SVR, ID_SVR + 3, ID_SVR + o_svr, MF_BYCOMMAND);
+    CheckMenuRadioItem(m, ID_BR, ID_BR + 2, ID_BR + o_br, MF_BYCOMMAND);
+}
+
+int tf_options_command(int id)
+{
+    if (o_dr < 0) load();
+    if (id >= ID_DR && id <= ID_DR + 2) { o_dr = id - ID_DR; settings_set_int("game", "DamageRadius", o_dr); }
+    else if (id >= ID_PVR && id <= ID_PVR + 3) { o_pvr = id - ID_PVR; settings_set_int("game", "DrawDistance", o_pvr); }
+    else if (id >= ID_SVR && id <= ID_SVR + 3) { o_svr = id - ID_SVR; settings_set_int("game", "ShadeDistance", o_svr); }
+    else if (id >= ID_BR && id <= ID_BR + 2) { o_br = id - ID_BR; settings_set_int("game", "StartBrightness", o_br); }
+    else return 0;
+    compute();
+    return 1;
+}
