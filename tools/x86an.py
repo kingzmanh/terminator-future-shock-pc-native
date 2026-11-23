@@ -76,7 +76,19 @@ class Prog:
         for (s, k, t, ob) in le.fixups:
             if k == 7 and nonexec(t) and t > le.lo:
                 prev = le.mem[t - 1 - le.lo]
-                if prev in (0xc3, 0x90, 0xcc):
+                # ... or a 16-aligned start after zero padding (446b00 handler table),
+                # or right after a ret n / jmp that ends exactly there (53064c)
+                after_jmp = False
+                for back in (2, 3, 5):
+                    try:
+                        j = next(self.md.disasm(bytes(le.mem[t - back - le.lo:t - le.lo]), t - back, 1))
+                        if j.size == back and j.mnemonic in ('jmp', 'ret'):
+                            after_jmp = True
+                            break
+                    except StopIteration:
+                        pass
+                pad2 = bytes(le.mem[t - 2 - le.lo:t - le.lo]) in (b'\x87\xdb', b'\x8b\xc0', b'\x8b\xdb', b'\x89\xc0')   # 2-byte nop padding
+                if prev in (0xc3, 0x90, 0xcc) or (prev == 0 and t % 16 == 0) or after_jmp or pad2:
                     try:
                         i = next(self.md.disasm(bytes(le.mem[t - le.lo:t - le.lo + 16]), t, 1))
                         if i.mnemonic not in SUSPICIOUS and bytes(le.mem[t - le.lo:t - le.lo + 2]) != b'\0\0':
@@ -85,39 +97,67 @@ class Prog:
                         pass
         seen = set()
         runs = []
-        while work:
-            t = work.pop()
-            if t in seen or not nonexec(t):
-                continue
-            seen.add(t)
-            a = t
-            zeros = 0
-            while True:
-                off = a - le.lo
-                if off < 0 or off + 16 > len(le.mem):
-                    break
-                buf = bytes(le.mem[off:off + 16])
-                try:
-                    i = next(self.md.disasm(buf, a, 1))
-                except StopIteration:
-                    break
-                # string port I/O is real code here (VGA palette read/write loops)
-                if i.mnemonic in SUSPICIOUS and not i.mnemonic.startswith(('ins', 'outs')):
-                    break
-                zeros = zeros + 1 if buf[:2] == b'\0\0' else 0
-                if zeros >= 2:
-                    a -= 2
-                    break
-                a += i.size
-                m = i.mnemonic
-                if m == 'call' or m == 'jmp' or m in JCC:
-                    op = i.operands[0] if i.operands else None
-                    if op is not None and op.type == X.X86_OP_IMM:
-                        work.append(op.imm & 0xffffffff)
-                if m in ('ret', 'retf', 'iretd', 'jmp'):
-                    break
-            if a > t:
-                runs.append((t, a))
+
+        def descend_all():
+            while work:
+                t = work.pop()
+                if t in seen or not nonexec(t):
+                    continue
+                seen.add(t)
+                a = t
+                zeros = 0
+                while True:
+                    off = a - le.lo
+                    if off < 0 or off + 16 > len(le.mem):
+                        break
+                    buf = bytes(le.mem[off:off + 16])
+                    try:
+                        i = next(self.md.disasm(buf, a, 1))
+                    except StopIteration:
+                        break
+                    # string port I/O is real code here (VGA palette read/write loops)
+                    if i.mnemonic in SUSPICIOUS and not i.mnemonic.startswith(('ins', 'outs')):
+                        break
+                    zeros = zeros + 1 if buf[:2] == b'\0\0' else 0
+                    if zeros >= 2:
+                        a -= 2
+                        break
+                    a += i.size
+                    m = i.mnemonic
+                    if m == 'call' or m == 'jmp' or m in JCC:
+                        op = i.operands[0] if i.operands else None
+                        if op is not None and op.type == X.X86_OP_IMM:
+                            work.append(op.imm & 0xffffffff)
+                    if m in ('ret', 'retf', 'iretd', 'jmp'):
+                        break
+                if a > t:
+                    runs.append((t, a))
+        descend_all()
+        # vtables: a run of adjacent 32-bit code pointers (503b14..503b58: span
+        # drawers per material type) where most targets are known code -> the
+        # rest are code too (521100 / 524100 follow data tables, no padding rule)
+        k7 = sorted((s, t) for (s, k, t, ob) in le.fixups if k == 7 and nonexec(t))
+        while True:
+            groups, cur = [], []
+            for s, t in k7:
+                if cur and s == cur[-1][0] + 4:
+                    cur.append((s, t))
+                else:
+                    if len(cur) >= 3:
+                        groups.append(cur)
+                    cur = [(s, t)]
+            if len(cur) >= 3:
+                groups.append(cur)
+            for g in groups:
+                ts = [t for s, t in g]
+                known = sum(1 for t in ts if t in seen)
+                if known * 2 >= len(ts):
+                    for t in ts:
+                        if t not in seen and bytes(le.mem[t - le.lo:t - le.lo + 2]) != b'\0\0':
+                            work.append(t)
+            if not work:
+                break
+            descend_all()
         out = sorted(out + runs)
         merged = []
         for lo, hi in out:
@@ -363,7 +403,17 @@ def analyze(p, extra_entries=(), verbose=False, returning=()):
             extra_entries = set(extra_entries) | {c}
             added = True
         # returns(f): has a ret, an indirect jump, or tail-calls a returning function
-        rets = {e for e, f in funcs.items() if f.has_ret or f.bad or any(
+        # An indirect call counts too: the callee may leave through a non-local
+        # return to this function's caller (Terminator: Future Shock's game loop
+        # 436400 only ends when a menu callback pops its return address and rets).
+        def indirect_call(f):
+            for l in f.blocks.values():
+                for a in l:
+                    i = p.insn(a)
+                    if i and i.mnemonic == 'call' and i.operands and i.operands[0].type != X.X86_OP_IMM:
+                        return True
+            return False
+        rets = {e for e, f in funcs.items() if f.has_ret or f.bad or indirect_call(f) or any(
             p.insn(l[-1]) and p.insn(l[-1]).mnemonic == 'jmp' and p.insn(l[-1]).operands[0].type != X.X86_OP_IMM
             for l in f.blocks.values() if l)} | (set(returning) & set(funcs))
         ch = True

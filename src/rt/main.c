@@ -80,8 +80,56 @@ void rt_call(u32 target, u32 at)
         return;
     }
     void (*fn)(void) = rt_lookup(target);
-    if (!fn) rt_fatal("call to unknown code %08x from %08x", target, at);
+    if (!fn) {
+        if (rt_jit_call(target)) return;
+        rt_fatal("call to unknown code %08x from %08x", target, at);
+    }
     fn();
+}
+
+/* ---- run-time generated code (copies of templates, tools/jit_<module>.txt) ---- */
+u32 rt_jit_delta;
+static struct { const FuncEnt *tab; const JitEnt *jit; } jit_regs[8];
+static int njit_regs;
+
+void rt_jit_register(const FuncEnt *tab, const JitEnt *jit)
+{
+    if (njit_regs < 8) { jit_regs[njit_regs].tab = tab; jit_regs[njit_regs].jit = jit; njit_regs++; }
+}
+
+/* which template is the code at addr a copy of?  (the bytes the program does
+   not patch must match; small cache of recent buffers) */
+static const JitEnt *jit_find(u32 addr)
+{
+    static struct { u32 addr; const JitEnt *e; u8 head[8]; } cache[64];
+    unsigned h = (addr >> 2) & 63;
+    if (cache[h].addr == addr && cache[h].e && !memcmp(cache[h].head, MEM + addr, 8)) return cache[h].e;
+    for (int r = 0; r < njit_regs; r++) {
+        if (jit_regs[r].tab != rt_functab) continue;
+        for (const JitEnt *e = jit_regs[r].jit; e->addr; e++) {
+            u32 k;
+            for (k = 0; k < e->len; k++)
+                if (e->mask[k] == '1' && MEM[addr + k] != MEM[e->addr + k]) break;
+            if (k == e->len) {
+                cache[h].addr = addr; cache[h].e = e; memcpy(cache[h].head, MEM + addr, 8);
+                return e;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* a call into a buffer holding a copy of a code template: run the compiled
+   template with its patched fields read from the copy */
+int rt_jit_call(u32 target)
+{
+    const JitEnt *e = jit_find(target);
+    if (!e) return 0;
+    u32 save = rt_jit_delta;
+    rt_jit_delta = target - e->addr;
+    e->fn();
+    rt_jit_delta = save;
+    return 1;
 }
 
 /* call m16:32 (pushfd; call far [old handler]): an interrupt handler chaining
@@ -111,11 +159,37 @@ void rt_magic_chain(u32 ra)
     cpu.r[R_ESP] += 12;
 }
 
+/* non-local return: a ret to the return address of an OUTER frame (Terminator:
+   Future Shock's game loop is left by a menu callback that pops its own return
+   address and rets to the loop's caller).  The generated code after every call
+   checks rt_unwind: the call site whose return address it is resumes there,
+   every other frame returns at once. */
+u32 rt_unwind;
+
+static int is_return_site(u32 t)
+{
+    if (t < 0x10000u || t >= 0x40000000u) return 0;   /* code may sit in a data object too */
+    if (RD8(t - 5) == 0xe8) return 1;                                   /* call rel32 */
+    if (RD8(t - 2) == 0xff && (RD8(t - 1) & 0x38) == 0x10) return 1;    /* call reg / [reg] */
+    if (RD8(t - 3) == 0xff && (RD8(t - 2) & 0x38) == 0x10) return 1;    /* call [reg+d8] */
+    if (RD8(t - 6) == 0xff && (RD8(t - 5) & 0x38) == 0x10) return 1;    /* call [d32] / [reg+d32] */
+    if (RD8(t - 7) == 0xff && (RD8(t - 6) & 0x38) == 0x10) return 1;    /* call [sib+d32] */
+    return 0;
+}
+
 void rt_jump(u32 target, u32 at)
 {
     if (target >= MAGIC_IRET && target < MAGIC_IRET + 0x100) { magic_return(target); return; }
     void (*fn)(void) = rt_lookup(target);
-    if (!fn) rt_fatal("jump to unknown code %08x from %08x", target, at);
+    if (!fn) {
+        if (is_return_site(target)) {
+            static int logged;
+            if (logged++ < 20) rt_log("unwind: ret from %08x to outer return site %08x\n", at, target);
+            rt_unwind = target;
+            return;
+        }
+        rt_fatal("jump to unknown code %08x from %08x", target, at);
+    }
     fn();
 }
 
@@ -149,7 +223,31 @@ void rt_unimpl(u32 at, const char *what)
 void rt_bad_code(u32 at) { rt_fatal("execution reached undecodable code at %08x", at); }
 void rt_fell_off(u32 at) { rt_fatal("fell off the end of a block at %08x", at); }
 void rt_noreturn(u32 at) { rt_fatal("noreturn call returned at %08x", at); }
-void rt_divide_error(u32 at) { rt_fatal("divide error at %08x", at); }
+/* #DE: call the program's exception 0 handler (DPMI 0203h) with a DPMI
+   exception frame, like DOS/4GW.  Terminator: Future Shock's handler (478274)
+   zeroes eax and moves the frame's eip past the div - its lighting code divides
+   by zero on purpose.  Resuming anywhere else is not supported. */
+void rt_divide_error(u32 at, u32 len)
+{
+    extern u32 dpmi_exc_handler(int n);
+    u32 h = dpmi_exc_handler(0);
+    void (*fn)(void) = h ? rt_lookup(h) : NULL;
+    if (!fn) rt_fatal("divide error at %08x", at);
+    u32 sp0 = cpu.r[R_ESP], sp = sp0 - 0x20;
+    WR32(sp + 0x00, MAGIC_IRET + 0xfb);     /* handler's retf -> back here */
+    WR32(sp + 0x04, SEL_CODE);
+    WR32(sp + 0x08, 0);                     /* error code */
+    WR32(sp + 0x0c, at);                    /* faulting eip */
+    WR32(sp + 0x10, SEL_CODE);
+    WR32(sp + 0x14, 0x202);
+    WR32(sp + 0x18, sp0);
+    WR32(sp + 0x1c, SEL_DATA);
+    cpu.r[R_ESP] = sp;
+    fn();
+    u32 eip = RD32(sp + 0x0c);
+    cpu.r[R_ESP] = sp0;
+    if (eip != at + len) rt_fatal("divide error handler resumed at %08x (div at %08x)", eip, at);
+}
 
 /* ---- x87 helpers ---- */
 long double rt_fround(long double v)

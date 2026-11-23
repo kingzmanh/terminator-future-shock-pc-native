@@ -147,6 +147,8 @@ class Gen:
         self.smc = set()           # code bytes the program patches at run time (self-modifying immediates)
         self.smc_used = set()      # ... of those, the ones read back as immediates / displacements
         self.pret = set()          # instructions a patched-RET loop may turn into a ret (patched_ret_points)
+        self.jit_funcs = set()     # run-time code templates (tools/jit_<mod>.txt)
+        self.jit = False
 
     # ---------- operands ----------
     def reg_rd(self, name):
@@ -187,7 +189,8 @@ class Gen:
         if not any((fa + k) in self.smc for k in range(size)):
             return None
         self.smc_used.update(range(fa, fa + size))
-        v = 'RD%d(0x%xu)' % (size * 8, fa)
+        # in a run-time code template the field is read from the running copy
+        v = 'RD%d(0x%xu%s)' % (size * 8, fa, ' + rt_jit_delta' if self.jit else '')
         if size < want:
             v = '((u32)(s32)(%s)%s & %s)' % (SCTYPE[size], v, MASK[want])
         return v
@@ -590,25 +593,28 @@ class Gen:
                 o += ' ' + self.szp(L, '((u32)r & %s)' % MASK[size], size)
             return o + ' }'
         if mn in ('div', 'idiv'):
+            # a #DE goes to the program's exception 0 handler (main.c rt_divide_error):
+            # it may fix registers and resume after the instruction - the result is not stored
             size = ops[0].size
             v = self.rd(ins, ops[0])
+            de = '{ SYNC_OUT; rt_divide_error(0x%x, %d); SYNC_IN; }' % (a, ins.size)
             if mn == 'div':
                 if size == 4:
-                    return ('{ u32 d = %s; u64 n = ((u64)edx << 32) | eax; if (!d || n / d > 0xffffffffu) rt_divide_error(0x%x); '
-                            'eax = (u32)(n / d); edx = (u32)(n %% d); }' % (v, a))
+                    return ('{ u32 d = %s; u64 n = ((u64)edx << 32) | eax; if (!d || n / d > 0xffffffffu) %s else { '
+                            'eax = (u32)(n / d); edx = (u32)(n %% d); } }' % (v, de))
                 if size == 2:
-                    return ('{ u32 d = %s; u32 n = ((edx & 0xffff) << 16) | (eax & 0xffff); if (!d || n / d > 0xffff) rt_divide_error(0x%x); '
-                            'eax = (eax & 0xffff0000u) | (n / d); edx = (edx & 0xffff0000u) | (n %% d); }' % (v, a))
-                return ('{ u32 d = %s; u32 n = eax & 0xffff; if (!d || n / d > 0xff) rt_divide_error(0x%x); '
-                        'eax = (eax & 0xffff0000u) | ((n %% d) << 8) | (n / d); }' % (v, a))
+                    return ('{ u32 d = %s; u32 n = ((edx & 0xffff) << 16) | (eax & 0xffff); if (!d || n / d > 0xffff) %s else { '
+                            'eax = (eax & 0xffff0000u) | (n / d); edx = (edx & 0xffff0000u) | (n %% d); } }' % (v, de))
+                return ('{ u32 d = %s; u32 n = eax & 0xffff; if (!d || n / d > 0xff) %s else { '
+                        'eax = (eax & 0xffff0000u) | ((n %% d) << 8) | (n / d); } }' % (v, de))
             if size == 4:
-                return ('{ s32 d = (s32)%s; s64 n = (s64)(((u64)edx << 32) | eax); if (!d) rt_divide_error(0x%x); '
-                        's64 q = n / d; if (q != (s32)q) rt_divide_error(0x%x); eax = (u32)q; edx = (u32)(s32)(n %% d); }' % (v, a, a))
+                return ('{ s32 d = (s32)%s; s64 n = (s64)(((u64)edx << 32) | eax); s64 q = d ? n / d : 0; if (!d || q != (s32)q) %s else { '
+                        'eax = (u32)q; edx = (u32)(s32)(n %% d); } }' % (v, de))
             if size == 2:
-                return ('{ s32 d = (s16)%s; s32 n = (s32)(((edx & 0xffff) << 16) | (eax & 0xffff)); if (!d) rt_divide_error(0x%x); '
-                        's32 q = n / d; eax = (eax & 0xffff0000u) | ((u32)q & 0xffff); edx = (edx & 0xffff0000u) | ((u32)(n %% d) & 0xffff); }' % (v, a))
-            return ('{ s32 d = (s8)%s; s32 n = (s16)eax; if (!d) rt_divide_error(0x%x); '
-                    's32 q = n / d; eax = (eax & 0xffff0000u) | (((u32)(n %% d) & 0xff) << 8) | ((u32)q & 0xff); }' % (v, a))
+                return ('{ s32 d = (s16)%s; s32 n = (s32)(((edx & 0xffff) << 16) | (eax & 0xffff)); s32 q = d ? n / d : 0; if (!d || q != (s16)q) %s else { '
+                        'eax = (eax & 0xffff0000u) | ((u32)q & 0xffff); edx = (edx & 0xffff0000u) | ((u32)(n %% d) & 0xffff); } }' % (v, de))
+            return ('{ s32 d = (s8)%s; s32 n = (s16)eax; s32 q = d ? n / d : 0; if (!d || q != (s8)q) %s else { '
+                    'eax = (eax & 0xffff0000u) | (((u32)(n %% d) & 0xff) << 8) | ((u32)q & 0xff); } }' % (v, de))
         if mn == 'cwde':
             return 'eax = (u32)(s32)(s16)eax;'
         if mn == 'cbw':
@@ -969,6 +975,7 @@ class Gen:
         p = self.p
         self.ds_based = self.writes_ds(f)
         self.vram = f.entry in self.vram_funcs
+        self.jit = f.entry in self.jit_funcs
         la = self.liveness(f)
         # multi-entry function (computed jump into its own code): every
         # instruction is a jump target, all flags live everywhere
@@ -1066,6 +1073,9 @@ class Gen:
                     continue
                 if m == 'call':
                     op = ins.operands[0]
+                    # non-local return through this call (main.c rt_jump / rt_unwind):
+                    # resume here if it is our return address, else leave this frame too
+                    unw = '    if (rt_unwind) { if (rt_unwind == 0x%xu) rt_unwind = 0; else { SYNC_OUT; return; } }' % nxt
                     if op.type == X.X86_OP_IMM:
                         t = op.imm & 0xffffffff
                         name = self.fname(t)
@@ -1075,13 +1085,17 @@ class Gen:
                             out.append('    esp -= 4; WR32(esp, 0x%xu); SYNC_OUT; rt_call(0x%xu, 0x%x); SYNC_IN;' % (nxt, t, a))
                         if t in self.noreturn:
                             out.append('    rt_noreturn(0x%x); return;' % a)
+                        else:
+                            out.append(unw)
                     elif is_far(ins):
                         # call m16:32 - far call, callee returns with retf
                         out.append('    { u32 t = RD32(%s); esp -= 4; WR32(esp, 0x%x); esp -= 4; WR32(esp, 0x%xu); SYNC_OUT; rt_call_far(t, 0x%x); SYNC_IN; }'
                                    % (self.addr(ins, op.mem), 0x10, nxt, a))
+                        out.append(unw)
                     else:
                         out.append('    { u32 t = %s; esp -= 4; WR32(esp, 0x%xu); SYNC_OUT; rt_call(t, 0x%x); SYNC_IN; }'
                                    % (self.rd(ins, op, 4), nxt, a))
+                        out.append(unw)
                     continue
                 if m in ('hlt', 'ud2'):
                     out.append('    rt_unimpl(0x%x, "%s");' % (a, m))
@@ -1254,6 +1268,20 @@ def main():
         a += ins.size
     for d in sorted(duff):
         print('duff run at %x: %d entries' % (d, run_entries(d)))
+    # tools/jit_<mod>.txt: code templates the program copies into buffers at run
+    # time (after patching constants into them) and then calls there - "start len"
+    # per line (hex).  Each template is compiled as a function whose patched
+    # fields are read relative to rt_jit_delta; the runtime matches a call into
+    # a buffer to its template (main.c rt_jit_find).
+    jit = {}
+    jt = native_txt.replace('native_', 'jit_')
+    if jt != native_txt and os.path.exists(jt):
+        for line in open(jt):
+            line = line.split('#')[0].strip()
+            if line:
+                w = line.split()
+                jit[int(w[0], 16)] = int(w[1], 16)
+                extra.append(int(w[0], 16))
     et = native_txt.replace('native_', 'entries_')
     if et != native_txt and os.path.exists(et):
         for line in open(et):
@@ -1284,6 +1312,7 @@ def main():
     g.vram_funcs = vram
     g.smc = set(smc)
     g.pret = patched_ret_points(p)
+    g.jit_funcs = set(jit)
     if g.pret:
         print('patched-RET loops: %d instruction points checked' % len(g.pret))
     st = native_txt.replace('native_', 'subst_')
@@ -1345,6 +1374,17 @@ def main():
             tab.append('    {0x%xu, %s%x, "%s"},' % (a, PFX, a, native[a]))
     tab.append('    {0, 0, 0}')
     tab.append('};')
+    if jit:
+        # run-time code templates: compare mask (1 = a byte the program does not patch)
+        for t, n in sorted(jit.items()):
+            mask = ''.join('0' if (t + k) in g.smc else '1' for k in range(n))
+            tab.append('static const char jitmask_%x[] = "%s";' % (t, mask))
+        tab.append('static const JitEnt %s_jittab[] = {' % mod)
+        for t, n in sorted(jit.items()):
+            tab.append('    {0x%xu, 0x%xu, %s%x, jitmask_%x},' % (t, n, PFX, t, t))
+        tab.append('    {0, 0, 0, 0}')
+        tab.append('};')
+        tab.append('__attribute__((constructor)) static void jit_reg(void) { rt_jit_register(%s_functab, %s_jittab); }' % (mod, mod))
     open(os.path.join(outdir, 'functab.c'), 'w').write('\n'.join(tab) + '\n')
     print('functions', len(funcs), 'native', len(native), 'files', len(files))
     print('unimplemented:', dict(g.unimpl.most_common()))

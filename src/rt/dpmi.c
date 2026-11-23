@@ -212,6 +212,9 @@ static void blk_release(u32 a, u32 size)
     if (nfree < NBLK) { blk_free[nfree].addr = a; blk_free[nfree].size = size; nfree++; }
 }
 static u32 rm_vec[256];
+/* protected-mode exception handlers set with DPMI 0203h (0 = none) */
+static u32 exc_handler[32];
+u32 dpmi_exc_handler(int n) { return n >= 0 && n < 32 ? exc_handler[n] : 0; }
 
 /* real-mode vectors as a DOS machine with BIOS, DOS, a mouse driver and
    MSCDEX would have them: programs check that a vector is set before they
@@ -272,8 +275,14 @@ void rt_int31(void)
     case 0x0102: break;
     case 0x0200: { u32 v = rm_vec[cpu.r[R_EBX] & 0xff]; SETCX(v >> 16); SETDX(v); break; }
     case 0x0201: rm_vec[cpu.r[R_EBX] & 0xff] = ((u32)CX << 16) | DX; break;
-    case 0x0202: SETCX(SEL_CODE); cpu.r[R_EDX] = MAGIC_IRET; break;
-    case 0x0203: break;
+    case 0x0202: SETCX(SEL_CODE); cpu.r[R_EDX] = exc_handler[cpu.r[R_EBX] & 31] ? exc_handler[cpu.r[R_EBX] & 31] : MAGIC_IRET; break;
+    case 0x0203: {  /* exception handler: used for #DE (rt_divide_error) */
+        u32 n = cpu.r[R_EBX] & 0xff, h = cpu.r[R_EDX];
+        static int logged;
+        if (logged++ < 8) rt_log("dpmi: set exception %02x handler %04x:%08x\n", n, CX, h);
+        if (n < 32) exc_handler[n] = (h >= MAGIC_IRET && h < MAGIC_IRET + 0x100) ? 0 : h;
+        break;
+    }
     case 0x0204: { u32 v = irq_get_vector(cpu.r[R_EBX] & 0xff); SETCX(SEL_CODE); cpu.r[R_EDX] = v; break; }
     case 0x0205: irq_set_vector(cpu.r[R_EBX] & 0xff, cpu.r[R_EDX]); break;
     case 0x0300: real_int(cpu.r[R_EBX] & 0xff, ptr_es(cpu.r[R_EDI])); break;

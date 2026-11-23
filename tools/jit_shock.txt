@@ -1,0 +1,5 @@
+# run-time code templates: start length (hex) - copied by 533a28 / 533af1 / 533c07 into the
+# lighting-routine buffer [4756cc] and called through the material's +14h
+475a38 54
+475a8c 8c
+475b18 c8

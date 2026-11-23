@@ -44,6 +44,7 @@ extern u8 *MEM;
 extern u8 rt_parity_tab[256];
 extern volatile int rt_irq_pending;
 extern u32 rt_tail_ret; /* caller's return address, passed along a tail jump */
+extern u32 rt_unwind;    /* non-local return in progress: the outer return address (main.c rt_jump) */
 void irq_poll(void);
 
 #define RD8(a)  (*(u8 *)(MEM + (u32)(a)))
@@ -168,10 +169,17 @@ void rt_trace_leave(u32 f);
 void rt_bad_code(u32 at);
 void rt_fell_off(u32 at);
 void rt_noreturn(u32 at);
-void rt_divide_error(u32 at);
+void rt_divide_error(u32 at, u32 len);
 void rt_magic_chain(u32 ra);   /* retf into a pre-installed (BIOS) handler */
 
 typedef struct { u32 addr; void (*fn)(void); } FuncEnt;
+/* run-time code templates (tools/jit_<module>.txt): the program copies code at
+   addr..addr+len into a buffer and calls the copy; fn is the template compiled
+   with its patched fields read at (field + rt_jit_delta) */
+typedef struct { u32 addr, len; void (*fn)(void); const char *mask; } JitEnt;
+void rt_jit_register(const FuncEnt *tab, const JitEnt *jit);
+int rt_jit_call(u32 target);
+extern u32 rt_jit_delta;
 /* natives marked "wrap" in tools/native_<module>.txt: the original stays callable */
 typedef struct { u32 addr; void (*orig)(void); const char *native; } WrapEnt;
 void (*rt_wrap_orig(const char *native, u32 *addr))(void);
