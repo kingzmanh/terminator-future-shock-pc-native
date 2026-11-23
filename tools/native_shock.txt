@@ -14,3 +14,8 @@
 # MIDI: built-in callback driver A003h -> native MIDI out
 4172b0 N_sos_midi_init_driver wrap
 41caf6 N_sos_service_nop
+503fb8 N_hr_begin wrap
+478244 N_hr_end wrap
+47a5a0 N_hr_flush wrap
+4125e6 N_hr_pixel wrap
+50409c N_hr_pick wrap

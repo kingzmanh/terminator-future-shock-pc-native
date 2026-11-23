@@ -671,8 +671,8 @@ static int trace_on(void)
 void rt_trace_enter(u32 f)
 {
     if (!trace_on()) return;
-    rt_log("> %08x eax=%08x edx=%08x ebx=%08x ecx=%08x esi=%08x edi=%08x [esp+4]=%08x [esp+8]=%08x\n", f,
-           cpu.r[0], cpu.r[2], cpu.r[3], cpu.r[1], cpu.r[6], cpu.r[7], RD32(cpu.r[4] + 4), RD32(cpu.r[4] + 8));
+    rt_log("> %08x ra=%08x eax=%08x edx=%08x ebx=%08x ecx=%08x esi=%08x edi=%08x [esp+4]=%08x [esp+8]=%08x\n", f,
+           RD32(cpu.r[4]), cpu.r[0], cpu.r[2], cpu.r[3], cpu.r[1], cpu.r[6], cpu.r[7], RD32(cpu.r[4] + 4), RD32(cpu.r[4] + 8));
 }
 
 void rt_trace_leave(u32 f)
