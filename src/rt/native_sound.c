@@ -1,102 +1,81 @@
-/* Native digital sound for A Final Unity.
+/* Native sound for Terminator: Future Shock.
  *
- * The game drives a Sound Blaster through HMI SOS 4: the SOS library is
- * linked in (4b37ac...), the hardware driver HMIDRV.386 is loaded from disk at
- * run time.  Everything is replaced here at the SOS API: a software mixer on
- * SDL audio plays the game's sample records (_SOS_START_SAMPLE) and calls
- * the game's sample callbacks the way the driver did.
+ * The game drives HMI SOS 4 (Watcom register calls).  Its hardware drivers
+ * (HMIDRV.386 digital, HMIMDRV.386 MIDI) are code loaded from disk at run
+ * time, so they are replaced at the SOS API:
  *
- * How the game uses SOS (sounds.cpp, fvfaudio.cpp):
- *  - short effects: sosDIGIStartSample with the whole sound;
- *  - streams (music, voices, long ambience): 4 channels, each ping-ponging two
- *    64 KB buffers; the callback (4235bc) answers _SAMPLE_PROCESSED with
- *    sosDIGIContinueSample(next buffer) or a short silence buffer;
- *  - movie sound: a 0xb000 ring fed in 0x800 chunks by callback 4177bc; the
- *    movie clock is the sample's played-byte count (4b5167).
- *  - the driver's service routine is a far pointer the game calls from its
- *    72 Hz timer (42378c: call far [60ef2c]) - here that call pumps the
- *    callbacks (rt_call_far, MAGIC_SVC).
+ *  Digital - every sample goes through the game's wrapper 4110a8 ->
+ *    sosDIGIStartSample 41407f (eax = hDriver, edx = _SOS_START_SAMPLE).
+ *    Sound effects, 3D sounds and the VID movies' audio (4112db) all use it.
+ *    The natives below mix those samples on SDL audio; done / stop / volume /
+ *    pan / rate work on the same voices.  sosDIGIInitDriver 41787f returns
+ *    driver 0 without loading HMIDRV.386, and the 120 Hz SOS mixer service the
+ *    game registers afterwards (struct+108h = [546cb8]) is pointed at a no-op.
  *
- * Data handed to Start/ContinueSample is copied when it is queued, so the game
- * may refill its buffer as soon as the callback has moved on (it does).
+ *  Music - hmiset.cfg selects SOS's built-in callback MIDI driver (A003h).
+ *    The game's own SOS sequencer then plays the HMI songs unchanged and hands
+ *    every MIDI message to the far callback at [542148]:[54214c] (41ca9e),
+ *    which is set to MAGIC_MIDI here: the bytes go to the Windows MIDI mapper.
  *
- * All SOS entry points are cdecl: [esp+4] = hDriver, ... ; far pointers are
- * offset + selector dwords. */
+ * Start-sample record (filled by 4110a8, copied by SOS into its 0F0h voice):
+ *   +00 data  +0C length  +2C volume (left low word, right high word, 0..7FFFh)
+ *   +30 loops - 1 (FFFFFFFFh = forever)  +34 rate  +38 bits  +3C channels
+ *   +40 8000h = unsigned 8-bit  +44 pan (8000h = centre)
+ *
+ * Tests: <ENV>WAVOUT=1 writes the mix to sound_out.wav and mutes the output;
+ * hidden runs never open the MIDI device (<ENV>MIDILOG=1 logs the messages). */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <mmsystem.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <SDL2/SDL.h>
 #include "rt.h"
 
-#define RET(n) (cpu.r[R_ESP] += 4 + (n))
-#define ARG(i) RD32(cpu.r[R_ESP] + 4 + 4 * (i))
-
+#define RET() (cpu.r[R_ESP] += 4)
 #define NVOICE 32
 #define OUT_RATE 44100
-#define DRV_RATE 22050
-#define LOOKAHEAD_MS 160        /* ask for the next buffer this early (DOS: ~ one DMA half) */
-
-/* _SOS_START_SAMPLE (32-bit SOS 4, 0x74 bytes) */
-#define SS_PTR      0x00        /* far: offset, selector */
-#define SS_SIZE     0x08
-#define SS_LOOPS    0x0c
-#define SS_CHANNEL  0x10        /* 0 left, 1 right, 2 centre, 3 interleaved stereo */
-#define SS_VOLUME   0x14
-#define SS_ID       0x18
-#define SS_CB       0x1c        /* far cdecl callback(hDriver, action, hSample) */
-#define SS_FLAGS    0x28
-#define SS_PITCH    0x38
-#define SS_PAN      0x40
-#define F_LOOPING   0x4000
-#define F_PANNING   0x0200
-#define F_VOLUME    0x0100
-#define F_16TO8     0x0080
-#define F_8TO16     0x0020
-#define F_PITCH     0x0400
-
-#define A_PROCESSED 0
-#define A_LOOPING   1
-#define A_DONE      2
-
-/* game globals */
-#define G_HDRIVER   0x58ef10
-
-typedef struct Buf { u8 *data; u32 frames; struct Buf *next; } Buf;
+#define MAGIC_MIDI (MAGIC_IRET + 0xf1)
 
 typedef struct {
-    int active;
-    int bits16, stereo;         /* source format */
-    Buf *cur;                   /* playing; ->next = queued by ContinueSample */
-    u64 pos;                    /* 32.32 frames in cur */
+    int used;           /* slot allocated (handle valid) */
+    int active;         /* playing */
+    u8 *data;           /* copy of the sample */
+    u32 len;            /* bytes */
+    u32 bits, chans, uns;
+    u64 pos;            /* in frames, 32.32 */
     u64 step;
-    int looping;
-    int vol;                    /* 0..32767 */
-    int pan;                    /* 0..65535 */
-    u32 played;                 /* source bytes consumed since StartSample */
-    u32 cb, ss;                 /* callback offset, guest address of the record */
-    int notified;               /* PROCESSED sent for cur (re-armed per buffer / loop) */
-    int ended;                  /* mixer ran out: DONE pending */
-    int cb_pending;             /* PROCESSED/LOOPING to deliver */
+    u32 rate;
+    u32 vol;            /* +2C */
+    u32 pan;            /* +44 */
+    s32 loops;          /* remaining extra passes, -1 forever */
 } Voice;
 
-static Voice voices[NVOICE];
-int sound_active_voices(void) { int c = 0; for (int i = 0; i < NVOICE; i++) if (voices[i].active) c++; return c; }
+static Voice v[NVOICE];
 static SDL_AudioDeviceID dev;
-static int master_vol = 32767;
-static int sound_up;
 static FILE *wav;
-static int mute_out;
+static u32 wav_bytes;
+static int out_muted;
+static HMIDIOUT mout;
+static int midi_tried, midi_log;
+static int master_digi = 100, master_midi = 100;   /* percent (options) */
 
 static void lock(void) { if (dev) SDL_LockAudioDevice(dev); }
 static void unlock(void) { if (dev) SDL_UnlockAudioDevice(dev); }
 
-static int frame_bytes(const Voice *v) { return (v->bits16 ? 2 : 1) * (v->stereo ? 2 : 1); }
-
-static void free_bufs(Voice *v)
+static void set_step(Voice *p)
 {
-    Buf *b = v->cur;
-    while (b) { Buf *n = b->next; free(b->data); free(b); b = n; }
-    v->cur = NULL;
+    p->step = ((u64)p->rate << 32) / OUT_RATE;
+}
+
+static inline int sample_at(const Voice *p, u32 frame, int ch)
+{
+    u32 bpf = (p->bits / 8) * p->chans;
+    u32 off = frame * bpf + (p->chans > 1 ? ch : 0) * (p->bits / 8);
+    if (off + p->bits / 8 > p->len) return 0;
+    if (p->bits == 16) return (s16)(p->data[off] | (p->data[off + 1] << 8));
+    return p->uns ? ((int)p->data[off] - 128) << 8 : (int)(s8)p->data[off] << 8;
 }
 
 static void mix(void *ud, Uint8 *stream, int len)
@@ -104,338 +83,271 @@ static void mix(void *ud, Uint8 *stream, int len)
     (void)ud;
     s16 *out = (s16 *)stream;
     int frames = len / 4;
-    static s32 acc[8192 * 2];
-    if (frames > 8192) frames = 8192;
-    memset(acc, 0, frames * 2 * sizeof(s32));
-    for (int vi = 0; vi < NVOICE; vi++) {
-        Voice *v = &voices[vi];
-        if (!v->active || v->ended || !v->cur) continue;
-        int gl = (int)((s64)v->vol * master_vol / 32767);
-        int pl = v->pan > 32768 ? (65535 - v->pan) * 2 : 65535;
-        int pr = v->pan < 32768 ? v->pan * 2 : 65535;
-        if (pl > 65535) pl = 65535;
-        if (pr > 65535) pr = 65535;
-        int fb = frame_bytes(v);
-        for (int i = 0; i < frames; i++) {
-            u32 f = (u32)(v->pos >> 32);
-            int stall = 0;
-            while (f >= v->cur->frames) {
-                Buf *b = v->cur;
-                if (b->next) {                       /* continue with the queued buffer */
-                    v->cur = b->next;
-                    v->pos -= (u64)b->frames << 32;
-                    free(b->data); free(b);
-                    v->notified = 0;
-                } else if (v->looping && b->frames) {
-                    v->pos -= (u64)b->frames << 32;
-                    v->notified = 0;
-                    v->cb_pending = 1;              /* _SAMPLE_LOOPING */
-                } else if (!v->notified) {
-                    /* out of data before the game was asked for more (an empty
-                       first buffer): wait for its answer to _SAMPLE_PROCESSED */
-                    v->pos = (u64)b->frames << 32;
-                    stall = 1;
-                    break;
-                } else {
-                    v->ended = 1;
-                    break;
-                }
-                f = (u32)(v->pos >> 32);
+    static int acc[2 * 4096];
+    if (frames > 4096) frames = 4096;
+    memset(acc, 0, sizeof(int) * 2 * frames);
+    for (int i = 0; i < NVOICE; i++) {
+        Voice *p = &v[i];
+        if (!p->active) continue;
+        u32 bpf = (p->bits / 8) * p->chans;
+        u32 nfr = bpf ? p->len / bpf : 0;
+        int vl = (int)(p->vol & 0xffff), vr = (int)(p->vol >> 16);
+        int pan = (int)(p->pan & 0xffff);
+        /* pan 0 = left, 8000h = centre, FFFFh = right */
+        int pl = pan <= 0x8000 ? 0x8000 : 0x10000 - pan;
+        int pr = pan >= 0x8000 ? 0x8000 : pan;
+        s64 gl = (s64)vl * pl / 0x8000 * master_digi / 100;   /* 0..7FFFh */
+        s64 gr = (s64)vr * pr / 0x8000 * master_digi / 100;
+        for (int f = 0; f < frames; f++) {
+            u32 fr = (u32)(p->pos >> 32);
+            if (fr >= nfr) {
+                if (p->loops != 0 && nfr) {
+                    if (p->loops > 0) p->loops--;
+                    p->pos -= (u64)nfr << 32;
+                    fr = (u32)(p->pos >> 32);
+                } else { p->active = 0; break; }
             }
-            if (v->ended || stall) break;
-            const u8 *p = v->cur->data + (size_t)f * fb;
-            s32 l, r;
-            if (v->bits16) {
-                const s16 *s = (const s16 *)p;
-                if (v->stereo) { l = s[0]; r = s[1]; } else l = r = s[0];
-            } else {
-                if (v->stereo) { l = (p[0] - 128) << 8; r = (p[1] - 128) << 8; }
-                else l = r = (p[0] - 128) << 8;
-            }
-            acc[i * 2] += (s32)((s64)l * gl / 32767 * pl / 65535);
-            acc[i * 2 + 1] += (s32)((s64)r * gl / 32767 * pr / 65535);
-            u64 np = v->pos + v->step;
-            v->played += (u32)((np >> 32) - (v->pos >> 32)) * fb;
-            v->pos = np;
+            int l = sample_at(p, fr, 0), r = p->chans > 1 ? sample_at(p, fr, 1) : l;
+            acc[2 * f] += (int)(l * gl / 0x7fff);
+            acc[2 * f + 1] += (int)(r * gr / 0x7fff);
+            p->pos += p->step;
         }
     }
-    for (int i = 0; i < frames * 2; i++) {
-        s32 s = acc[i];
-        out[i] = (s16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+    for (int f = 0; f < 2 * frames; f++) {
+        int s = acc[f];
+        out[f] = (s16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
     }
-    if (wav) { fwrite(out, 4, frames, wav); fflush(wav); }   /* <ENV>WAVOUT=1: capture the mix */
-    if (mute_out) memset(out, 0, frames * 4);               /* hidden test runs stay silent */
-    if (frames * 4 < len) memset(stream + frames * 4, 0, len - frames * 4);
+    if (wav) { fwrite(out, 4, frames, wav); wav_bytes += frames * 4; }
+    if (out_muted) memset(stream, 0, len);
+}
+
+static void wav_header(void)
+{
+    if (!wav) return;
+    u32 hdr[11] = { 0x46464952, 36 + wav_bytes, 0x45564157, 0x20746d66, 16, 0x00020001, OUT_RATE, OUT_RATE * 4, 0x00100004,
+                    0x61746164, wav_bytes };
+    long at = ftell(wav);
+    fseek(wav, 0, SEEK_SET);
+    fwrite(hdr, 4, 11, wav);
+    fseek(wav, at, SEEK_SET);
+    fflush(wav);
 }
 
 static void audio_open(void)
 {
     if (dev) return;
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) SDL_InitSubSystem(SDL_INIT_AUDIO);
     SDL_AudioSpec want = {0}, have;
-    want.freq = OUT_RATE;
-    want.format = AUDIO_S16SYS;
-    want.channels = 2;
-    want.samples = 1024;
+    want.freq = OUT_RATE; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
     want.callback = mix;
     dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (!dev) { rt_log("sound: cannot open audio: %s\n", SDL_GetError()); return; }
-    mute_out = getenv(ENV("HIDDEN")) != NULL;
-    if (getenv(ENV("WAVOUT")) && !wav) {
+    if (!dev) { rt_log("sound: no audio device (%s)\n", SDL_GetError()); return; }
+    if (getenv(ENV("WAVOUT"))) {
         wav = fopen("sound_out.wav", "wb");
-        if (wav) {   /* header with open length: players read to the end */
-            static const u8 h[44] = {'R','I','F','F',0xff,0xff,0xff,0x7f,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,2,0,
-                0x44,0xac,0,0,0x10,0xb1,2,0,4,0,16,0,'d','a','t','a',0xff,0xff,0xff,0x7f};
-            fwrite(h, 1, 44, wav);
-        }
+        if (wav) { u32 z[11] = {0}; fwrite(z, 4, 11, wav); }
+        out_muted = 1;
     }
+    /* test runs are always silent (user rule): hidden window = test */
+    if (getenv(ENV("HIDDEN"))) out_muted = 1;
     SDL_PauseAudioDevice(dev, 0);
-    rt_log("sound: SDL audio %d Hz\n", have.freq);
+    rt_log("sound: SDL audio %d Hz%s\n", have.freq, out_muted ? " (muted)" : "");
+}
+
+int sound_active_voices(void)
+{
+    int n = 0;
+    for (int i = 0; i < NVOICE; i++) n += v[i].active;
+    return n;
 }
 
 void sound_reset(void)
 {
     lock();
-    for (int i = 0; i < NVOICE; i++) { free_bufs(&voices[i]); memset(&voices[i], 0, sizeof voices[i]); }
+    for (int i = 0; i < NVOICE; i++) { free(v[i].data); memset(&v[i], 0, sizeof v[i]); }
     unlock();
-    sound_up = 0;
 }
 
-/* copy a record's data into a new buffer (format of the voice) */
-static Buf *take(Voice *v, u32 ss)
+void sound_poll(void)
 {
-    u32 data = RD32(ss + SS_PTR) + sel_base(RD16(ss + SS_PTR + 4));
-    u32 size = RD32(ss + SS_SIZE);
-    Buf *b = calloc(1, sizeof *b);
-    int fb = frame_bytes(v);
-    if (size > 64u << 20) size = 0;
-    b->frames = size / fb;
-    b->data = malloc(b->frames * fb + 4);
-    if (b->frames) memcpy(b->data, MEM + data, (size_t)b->frames * fb);
-    return b;
+    static u32 last;
+    if (wav && wav_bytes - last > OUT_RATE * 4) { last = wav_bytes; lock(); wav_header(); unlock(); }
 }
 
-static void apply_params(Voice *v, u32 ss)
-{
-    u32 flags = RD32(ss + SS_FLAGS);
-    u32 vol = RD32(ss + SS_VOLUME);
-    if (vol > 0xffff) vol = ((vol >> 16) + (vol & 0xffff)) / 2;   /* packed L/R */
-    v->vol = vol > 32767 ? 32767 : (int)vol;
-    v->pan = (flags & F_PANNING) ? (int)(RD32(ss + SS_PAN) & 0xffff) : 32768;
-    u32 pitch = (flags & F_PITCH) ? RD32(ss + SS_PITCH) : 0x10000;
-    if (!pitch) pitch = 0x10000;
-    v->step = (u64)((double)DRV_RATE * pitch / 65536.0 / OUT_RATE * 4294967296.0);
-}
+void sound_set_volumes(int digi, int midi) { master_digi = digi; master_midi = midi; }
 
-/* 4b37ac: sosDIGIStartSample(hDriver, far _SOS_START_SAMPLE *) -> handle */
-void N_sos_start_sample(void)
-{
-    u32 ss = ARG(1) + sel_base((u16)ARG(2));
-    u32 flags = RD32(ss + SS_FLAGS);
-    int h = -1;
-    lock();
-    for (int i = 0; i < NVOICE; i++) if (!voices[i].active) { h = i; break; }
-    if (h >= 0) {
-        Voice *v = &voices[h];
-        free_bufs(v);
-        memset(v, 0, sizeof *v);
-        v->bits16 = (flags & F_8TO16) ? 0 : 1;      /* the game writes the device format: 16-bit */
-        if (flags & F_16TO8) v->bits16 = 1;
-        v->stereo = RD32(ss + SS_CHANNEL) == 3;
-        v->looping = (flags & F_LOOPING) != 0;
-        v->cb = RD32(ss + SS_CB);
-        v->ss = ss;
-        apply_params(v, ss);
-        v->cur = take(v, ss);
-        v->active = 1;
-    }
-    unlock();
-    {
-        static int n;
-        if (n++ < 40 || getenv(ENV("SOSLOG"))) rt_log("sos start: h=%d size=%u chan=%u vol=%x flags=%x cb=%08x\n", h, RD32(ss + SS_SIZE),
-                             RD32(ss + SS_CHANNEL), RD32(ss + SS_VOLUME), flags, RD32(ss + SS_CB));
-    }
-    cpu.r[R_EAX] = (u32)h;
-    RET(0);
-}
+/* ---- SOS digital API (Watcom register calls) ---- */
 
-static Voice *voice(u32 h) { return h < NVOICE && voices[h].active ? &voices[h] : NULL; }
-
-/* 4b3e6d: sosDIGIContinueSample(hDriver, hSample, far _SOS_START_SAMPLE *) */
-void N_sos_continue_sample(void)
-{
-    u32 ss = ARG(2) + sel_base((u16)ARG(3));
-    lock();
-    Voice *v = voice(ARG(1));
-    if (v) {
-        Buf *b = take(v, ss);
-        Buf **t = &v->cur;
-        while (*t) t = &(*t)->next;
-        *t = b;
-        if (v->ended) {                     /* ran dry meanwhile: resume with the new data */
-            Buf *o = v->cur;
-            v->cur = b;
-            o->next = NULL;
-            if (o != b) { free(o->data); free(o); }
-            v->pos = 0;
-            v->ended = 0;
-        }
-        v->cb = RD32(ss + SS_CB) ? RD32(ss + SS_CB) : v->cb;
-        v->ss = ss;
-    }
-    unlock();
-    cpu.r[R_EAX] = v ? 0 : 10;
-    RET(0);
-}
-
-/* 4b3dc0: sosDIGIStopSample(hDriver, hSample) */
-void N_sos_stop_sample(void)
-{
-    lock();
-    Voice *v = voice(ARG(1));
-    if (v) { free_bufs(v); v->active = 0; }
-    unlock();
-    if (getenv(ENV("SOSLOG"))) rt_log("sos stop: h=%u\n", ARG(1));
-    cpu.r[R_EAX] = 0;
-    RET(0);
-}
-
-/* 4b6c6f: sosDIGISampleDone(hDriver, hSample): 1 = not playing */
-void N_sos_sample_done(void)
-{
-    u32 h = ARG(1);
-    cpu.r[R_EAX] = h >= NVOICE ? 10 : voices[h].active ? 0 : 1;
-    RET(0);
-}
-
-/* 4b5167: bytes played since StartSample (the movie clock) */
-void N_sos_sample_pos(void)
-{
-    Voice *v = voice(ARG(1));
-    cpu.r[R_EAX] = v ? v->played : 0;
-    RET(0);
-}
-
-/* 4b5231: sosDIGISetSampleVolume(hDriver, hSample, volume) -> old */
-void N_sos_set_volume(void)
-{
-    Voice *v = voice(ARG(1));
-    u32 vol = ARG(2) & 0xffff;
-    cpu.r[R_EAX] = v ? (u32)v->vol : 0;
-    if (v) v->vol = vol > 32767 ? 32767 : (int)vol;
-    RET(0);
-}
-
-/* 4b5577: sosDIGISetMasterVolume(hDriver, volume) */
-void N_sos_master_volume(void)
-{
-    u32 vol = ARG(1) & 0xffff;
-    master_vol = vol > 32767 ? 32767 : (int)vol;
-    cpu.r[R_EAX] = 0;
-    RET(0);
-}
-
-/* 4b5d81: sosDIGIInitSystem(far path, flags) */
-void N_sos_init_system(void) { cpu.r[R_EAX] = 0; RET(0); }
-/* 4b5ded: sosDIGIUnInitSystem() */
-void N_sos_uninit_system(void) { cpu.r[R_EAX] = 0; RET(0); }
-
-/* 4b5e19: sosDIGIInitDriver(id, far hw settings, far _SOS_INIT_DRIVER, far *hDriver) */
+/* 41787f sosDIGIInitDriver(eax = driver record 546bb0, edx = &hDriver) */
 void N_sos_init_driver(void)
 {
-    u32 init = ARG(3) + sel_base((u16)ARG(4));
-    u32 ph = ARG(5) + sel_base((u16)ARG(6));
+    WR32(cpu.r[R_EDX], 0);
+    WR32(cpu.r[R_EAX] + 0x108, 0x41caf6);   /* SOS timer service -> "xor eax,eax; ret" */
     audio_open();
-    master_vol = 32767;
-    /* the driver's service routine, called far from the game's timer */
-    WR32(init + 0x1c, MAGIC_SVC);
-    WR16(init + 0x20, SEL_CODE);
-    WR32(ph, 0);
-    sound_up = 1;
-    rt_log("sound: native SOS driver (id %x, buffer %x, rate %u)\n", ARG(0), RD32(init), RD32(init + 0x10));
     cpu.r[R_EAX] = 0;
-    RET(0);
+    RET();
 }
 
-/* 4b66d2: sosDIGIUnInitDriver(hDriver, close, unload) */
-void N_sos_uninit_driver(void)
+/* 4176c8 sosDIGIUnInitDriver */
+void N_sos_uninit_driver(void) { sound_reset(); cpu.r[R_EAX] = 0; RET(); }
+
+/* 41407f sosDIGIStartSample(eax = hDriver, edx = start record) -> handle */
+void N_sos_start_sample(void)
 {
-    sound_reset();
-    cpu.r[R_EAX] = 0;
-    RET(0);
+    u32 ss = cpu.r[R_EDX];
+    int i;
+    lock();
+    for (i = 0; i < NVOICE && v[i].active; i++) {}
+    if (i == NVOICE) { unlock(); cpu.r[R_EAX] = (u32)-1; RET(); return; }
+    Voice *p = &v[i];
+    free(p->data);
+    memset(p, 0, sizeof *p);
+    u32 data = RD32(ss + 0x00), len = RD32(ss + 0x0c);
+    if (len > 0x1000000) len = 0x1000000;
+    p->data = malloc(len ? len : 1);
+    if (p->data && len) memcpy(p->data, MEM + data, len);
+    p->len = len;
+    p->bits = RD32(ss + 0x38) == 16 ? 16 : 8;
+    p->chans = RD32(ss + 0x3c) == 2 ? 2 : 1;
+    p->uns = p->bits == 8;                    /* +40 = 8000h: unsigned 8-bit (all of this game's data) */
+    p->rate = RD32(ss + 0x34) ? RD32(ss + 0x34) : 11025;
+    p->vol = RD32(ss + 0x2c);
+    p->pan = RD32(ss + 0x44);
+    p->loops = (s32)RD32(ss + 0x30);
+    set_step(p);
+    p->used = 1;
+    p->active = 1;
+    unlock();
+    cpu.r[R_EAX] = (u32)i;
+    RET();
 }
 
-/* 4b6b9f: sosDIGIGetDeviceCaps(hDriver, far _SOS_CAPABILITIES *) */
-void N_sos_get_caps(void)
+static Voice *voice_of(u32 h) { return h < NVOICE ? &v[h] : NULL; }
+
+/* 413fdb sosDIGISampleDone(eax, edx = handle) -> 1 when not playing */
+void N_sos_sample_done(void)
 {
-    u32 c = ARG(1) + sel_base((u16)ARG(2));
-    for (int i = 0; i < 0x60; i += 4) WR32(c + i, 0);
-    memcpy(MEM + c, "PC native mixer", 16);
-    WR32(c + 0x20, 0x400);      /* version */
-    WR32(c + 0x24, 16);         /* bits per sample */
-    WR32(c + 0x28, 2);          /* channels */
-    WR32(c + 0x2c, 4000);
-    WR32(c + 0x30, 44100);
-    cpu.r[R_EAX] = 0;
-    RET(0);
+    Voice *p = voice_of(cpu.r[R_EDX]);
+    cpu.r[R_EAX] = p ? !p->active : 10;
+    RET();
 }
 
-/* far cdecl callback(hDriver, action, hSample) - returns with retf */
-static void call_cb(u32 fn, u32 action, u32 h)
+/* 4141ff sosDIGIStopSample(eax, edx) */
+void N_sos_stop_sample(void)
 {
-    void (*f)(void) = rt_lookup(fn);
-    if (!f) { rt_log("sound: callback to unknown code %08x\n", fn); return; }
-    CPU save = cpu;
-    cpu.r[R_ESP] = (cpu.r[R_ESP] - 64) & ~3u;
-    cpu.r[R_ESP] -= 12;
-    WR32(cpu.r[R_ESP] + 8, h);
-    WR32(cpu.r[R_ESP] + 4, action);
-    WR32(cpu.r[R_ESP], 0);              /* hDriver */
-    cpu.r[R_ESP] -= 8;
-    WR32(cpu.r[R_ESP] + 4, SEL_CODE);
-    WR32(cpu.r[R_ESP], MAGIC_IRET + 0xfc);
-    f();
-    memcpy(cpu.r, save.r, sizeof save.r);
-    cpu.cf = save.cf; cpu.zf = save.zf; cpu.sf = save.sf; cpu.of = save.of; cpu.pf = save.pf; cpu.af = save.af;
-    cpu.df = save.df;
-    for (int i = 0; i < 6; i++) { cpu.sreg[i] = save.sreg[i]; cpu.sbase[i] = save.sbase[i]; }
+    Voice *p = voice_of(cpu.r[R_EDX]);
+    lock();
+    if (p) p->active = 0;
+    unlock();
+    cpu.r[R_EAX] = p ? 0 : 10;
+    RET();
 }
 
-/* the driver service (72 Hz from the game's timer): deliver callbacks */
-void sound_service(void)
+/* 413a53 volume / 413c3d pan / 413d39 rate (eax, edx = handle, ebx = new) -> old */
+void N_sos_set_volume(void)
 {
-    static int busy;
-    if (!sound_up || busy) return;
-    busy = 1;
-    for (int h = 0; h < NVOICE; h++) {
-        u32 cb = 0, action = 0;
-        int fire = 0, done = 0;
-        lock();
-        Voice *v = &voices[h];
-        if (v->active) {
-            cb = v->cb;
-            if (v->ended) {
-                done = 1;
-                free_bufs(v);
-                v->active = 0;
-            } else if (v->cb_pending) {
-                v->cb_pending = 0;
-                fire = 1; action = A_LOOPING;
-            } else if (v->cur && !v->cur->next && !v->notified) {
-                u32 f = (u32)(v->pos >> 32);
-                u64 left = v->cur->frames > f ? v->cur->frames - f : 0;
-                /* frames are at the driver rate scaled by the step */
-                u64 left_out = v->step ? (left << 32) / v->step : left;
-                if (left_out * 1000 < (u64)LOOKAHEAD_MS * OUT_RATE) {
-                    v->notified = 1;
-                    fire = 1; action = A_PROCESSED;
+    Voice *p = voice_of(cpu.r[R_EDX]);
+    if (!p || !p->active) { cpu.r[R_EAX] = 10; RET(); return; }
+    lock(); cpu.r[R_EAX] = p->vol; p->vol = cpu.r[R_EBX]; unlock();
+    RET();
+}
+
+void N_sos_set_pan(void)
+{
+    Voice *p = voice_of(cpu.r[R_EDX]);
+    if (!p || !p->active) { cpu.r[R_EAX] = 10; RET(); return; }
+    lock(); cpu.r[R_EAX] = p->pan; p->pan = cpu.r[R_EBX]; unlock();
+    RET();
+}
+
+void N_sos_set_rate(void)
+{
+    Voice *p = voice_of(cpu.r[R_EDX]);
+    if (!p || !p->active) { cpu.r[R_EAX] = 10; RET(); return; }
+    lock(); cpu.r[R_EAX] = p->rate; p->rate = cpu.r[R_EBX] ? cpu.r[R_EBX] : p->rate; set_step(p); unlock();
+    RET();
+}
+
+/* ---- MIDI: SOS callback driver A003h -> Windows MIDI ---- */
+
+static void midi_open(void)
+{
+    if (midi_tried) return;
+    midi_tried = 1;
+    midi_log = getenv(ENV("MIDILOG")) != NULL;
+    if (getenv(ENV("HIDDEN")) || getenv(ENV("WAVOUT"))) { rt_log("midi: test run - device not opened\n"); return; }
+    if (midiOutOpen(&mout, MIDI_MAPPER, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) { mout = 0; rt_log("midi: no MIDI output\n"); }
+}
+
+/* 4172b0 sosMIDIInitDriver (wrapped): after the original, point the callback
+   driver at us */
+void N_sos_midi_init_driver(void)
+{
+    rt_wrap_orig("N_sos_midi_init_driver", NULL)();
+    if (RD32(0x546b84) == 0xa003) {
+        WR32(0x542148, MAGIC_MIDI);
+        WR16(0x54214c, SEL_CODE);
+        /* the songs' tracks name the devices they are for (41dfd3): present the
+           callback driver as General MIDI (A001h) so the GM tracks are chosen */
+        u32 slot = RD32(0x546b7c);
+        if (slot < 8) WR32(0x54175c + slot * 0x13e, 0xa001);
+        midi_open();
+    }
+}
+
+static void midi_short(u8 st, u8 d1, u8 d2)
+{
+    if ((st & 0xf0) == 0xb0 && d1 == 7) d2 = (u8)(d2 * master_midi / 100);   /* channel volume */
+    if (midi_log) rt_log("midi %02x %02x %02x\n", st, d1, d2);
+    if (mout) midiOutShortMsg(mout, st | (d1 << 8) | (d2 << 16));
+}
+
+/* far cdecl callback(data offset, data selector, length, ...) from 41ca9e */
+void sound_midi_callback(void)
+{
+    u32 sp = cpu.r[R_ESP];
+    u32 data = RD32(sp + 8), len = RD32(sp + 16) & 0xffff;
+    static u8 run;
+    static int ncb;
+    if (midi_log && ncb++ < 10) rt_log("midi cb: data %08x sel %04x len %u a3 %08x bytes %02x %02x %02x\n", data, RD32(sp + 12) & 0xffff, len, RD32(sp + 20), RD8(data), RD8(data + 1), RD8(data + 2));
+    u32 i = 0;
+    while (i < len) {
+        u8 b = RD8(data + i);
+        if (b == 0xf0) {                       /* sysex: pass through */
+            u32 j = i;
+            while (j < len && RD8(data + j) != 0xf7) j++;
+            if (mout && j < len) {
+                static u8 buf[512];
+                u32 n = j - i + 1;
+                if (n <= sizeof buf) {
+                    memcpy(buf, MEM + data + i, n);
+                    MIDIHDR h = {0};
+                    h.lpData = (LPSTR)buf; h.dwBufferLength = n;
+                    if (midiOutPrepareHeader(mout, &h, sizeof h) == MMSYSERR_NOERROR) {
+                        midiOutLongMsg(mout, &h, sizeof h);
+                        while (midiOutUnprepareHeader(mout, &h, sizeof h) == MIDIERR_STILLPLAYING) Sleep(1);
+                    }
                 }
             }
+            i = j + 1;
+            continue;
         }
-        unlock();
-        if ((fire || done) && getenv(ENV("SOSLOG"))) rt_log("sos cb: h=%d action=%u cb=%08x\n", h, done ? A_DONE : action, cb);
-        if (cb && (fire || done)) call_cb(cb, done ? A_DONE : action, (u32)h);
+        u8 st = b & 0x80 ? b : run;
+        if (b & 0x80) i++;
+        if (!(st & 0x80)) { i++; continue; }
+        run = st;
+        int n = ((st & 0xe0) == 0xc0) ? 1 : 2;     /* program change / channel pressure: 1 data byte */
+        if (st >= 0xf0) n = 0;
+        u8 d1 = n > 0 && i < len ? RD8(data + i) : 0;
+        u8 d2 = n > 1 && i + 1 < len ? RD8(data + i + 1) : 0;
+        i += n;
+        midi_short(st, d1, d2);
     }
-    busy = 0;
+    cpu.r[R_EAX] = 0;
+    cpu.r[R_ESP] += 8;                         /* retf */
 }
 
-void sound_poll(void) {}
+/* the far service hook of the runtime (unused here) */
+void sound_service(void) {}
+
+/* 41caf6 ("xor eax,eax; ret"): the SOS timer service of the native digital driver */
+void N_sos_service_nop(void) { cpu.r[R_EAX] = 0; cpu.r[R_ESP] += 4; }

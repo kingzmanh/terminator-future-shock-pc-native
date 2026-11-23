@@ -8,11 +8,30 @@
  * by exit codes, with save-slot and password arguments. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <stdio.h>
 #include "rt.h"
+
+/* HMISET.CFG (what the DOS SETUP.EXE wrote) for the native sound: digital =
+   Sound Blaster (the SOS digital natives ignore the hardware fields), MIDI =
+   SOS's built-in callback driver A003h, played on Windows MIDI
+   (src/rt/native_sound.c).  Written at every start so an old DOS setup file
+   cannot select a hardware driver. */
+static void write_hmiset(void)
+{
+    char path[600];
+    snprintf(path, sizeof path, "%s\\hd\\HMISET.CFG", rt_root);
+    FILE *f = fopen(path, "wb");
+    if (!f) { rt_log("game: cannot write %s\n", path); return; }
+    fputs("\r\n[DIGITAL]\r\nDeviceName  = Sound Blaster                 \r\nDeviceIRQ   = 5\r\nDeviceDMA   = 1\r\n"
+          "DevicePort  = 0x220\r\nDeviceID    = 0xe000\r\n\r\n[MIDI]\r\nDeviceName  = General MIDI                  \r\n"
+          "DevicePort  = 0x330\r\nDeviceID    = 0xa003\r\n", f);
+    fclose(f);
+}
 
 void game_main(int state)
 {
     (void)state;   /* --state <hex>: free for the launcher (Alien Odyssey: which program/save to start with) */
+    write_hmiset();
     rt_run_program(GAME_FIRST_PROGRAM, "");
 }
 

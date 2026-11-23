@@ -136,6 +136,11 @@ int rt_jit_call(u32 target)
    to the one installed before it - that handler's iretd pops eip, cs, eflags */
 void rt_call_far(u32 target, u32 at)
 {
+    if (target == MAGIC_IRET + 0xf1) {  /* far call into a native MIDI callback (Future Shock: SOS A003h driver) */
+        extern void sound_midi_callback(void) __attribute__((weak));
+        if (sound_midi_callback) sound_midi_callback(); else cpu.r[R_ESP] += 8;
+        return;
+    }
     if (target == MAGIC_SVC) {          /* far call into the (native) sound driver's service */
         extern void sound_service(void) __attribute__((weak));
         if (sound_service) sound_service();
