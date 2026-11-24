@@ -46,6 +46,10 @@ extern int opt_fullscreen, opt_filter, opt_sharpen, opt_fxaa, opt_aspect, opt_vs
 extern int hires3d_frame(const u8 **pix, const u8 **mask, int *w, int *h) __attribute__((weak));
 extern int hires3d_scales(void) __attribute__((weak));
 extern void hires3d_base(int *w, int *h) __attribute__((weak));   /* the game's resolution the scales multiply */
+/* 0 = the game has its own true widescreen (or dark scenes that the
+   "zoom to the picture" detection would take for black bars): no Widescreen
+   crop modes, no Widescreen submenu.  Terminator: Future Shock - the sky. */
+extern int game_widescreen_crop(void) __attribute__((weak));
 const u8 *hires3d_lo;          /* the low-res picture being presented (for the layer's mask) */
 int hires3d_lo_w, hires3d_lo_h;
 static int scale_offered(int s) { return hires3d_scales ? (hires3d_scales() >> s) & 1 : 1; }
@@ -822,7 +826,7 @@ static HMENU build_menu(void)
     AppendMenuW(wide, MF_STRING, ID_WIDE + 2, L"Fill the screen  (cuts a little off the top and bottom, no stretching)");
     AppendMenuW(wide, MF_SEPARATOR, 0, NULL);
     AppendMenuW(wide, MF_STRING | MF_GRAYED, 0, L"Needs Aspect Ratio: Keep aspect 4:3");
-    AppendMenuW(video, MF_POPUP, (UINT_PTR)wide, L"&Widescreen");
+    if (!game_widescreen_crop || game_widescreen_crop()) AppendMenuW(video, MF_POPUP, (UINT_PTR)wide, L"&Widescreen");
     AppendMenuW(video, MF_POPUP, (UINT_PTR)filt, L"Upscale &Filter");
     AppendMenuW(video, MF_STRING, ID_FXAA, L"Anti-aliasing (&FXAA)");
     AppendMenuW(video, MF_POPUP, (UINT_PTR)sharp, L"&Sharpening (contrast adaptive)");
@@ -939,7 +943,7 @@ static void widescreen_rows(const u8 *src, u64 now)
     static u64 p_since;
     int H = video_h;
     RECT cr;
-    if (!opt_widescreen || opt_aspect != 0 || !hwnd || !GetClientRect(hwnd, &cr) || cr.bottom <= 0 || video_w <= 0) {
+    if (!opt_widescreen || (game_widescreen_crop && !game_widescreen_crop()) || opt_aspect != 0 || !hwnd || !GetClientRect(hwnd, &cr) || cr.bottom <= 0 || video_w <= 0) {
         g_v0 = 0; g_v1 = 1; c0 = 0; c1 = H; return;
     }
     if (c1 > H || c0 < 0 || c1 - c0 < 1) { c0 = 0; c1 = H; }

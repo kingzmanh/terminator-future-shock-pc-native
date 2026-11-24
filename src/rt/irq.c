@@ -137,7 +137,12 @@ void input_pump(void)
         extern u64 mouse_mickey_poll_time;
         extern int video_has_focus(void);
         int focus = video_has_focus();
-        int want = mouse_mickey_poll_time && now - mouse_mickey_poll_time < 400 && focus && !getenv(ENV("HIDDEN"));
+        /* a game that knows when it is in its mouse-look view says so
+           (game_mouse_look); its menus then use the Windows pointer and the
+           pointer is free to reach the window's menu bar */
+        extern int game_mouse_look(void) __attribute__((weak));
+        int look = game_mouse_look ? game_mouse_look() : (mouse_mickey_poll_time && now - mouse_mickey_poll_time < 400);
+        int want = look && focus && !getenv(ENV("HIDDEN"));
         if (want != SDL_GetRelativeMouseMode()) SDL_SetRelativeMouseMode(want ? SDL_TRUE : SDL_FALSE);
         /* the Windows pointer is hidden over the game (it draws its own) only
            while the game has the focus: with the Start menu or another window

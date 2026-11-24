@@ -9,6 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
 #include "rt.h"
 
 /* HMISET.CFG (what the DOS SETUP.EXE wrote) for the native sound: digital =
@@ -28,10 +29,58 @@ static void write_hmiset(void)
     fclose(f);
 }
 
+/* CONTROLS.DAT: the game's own control setup (Options > Controls), 0x9a
+   bytes = its table 462845 (read/written by 463aa9 / 4639f9):
+     dword 0..16   key per action (scancode; 81h left / 82h right mouse,
+                   7Fh none): forward, reverse, turn left, turn right, slide
+                   left, slide right, fire, throw/use, activate, slide
+                   (modifier), run, jump, crouch, look up, look down,
+                   center view, automap
+     dword 17,18   mouse sensitivity horizontal / vertical (default 3)
+     dword 19,20   joystick sensitivity (0Bh)    dword 21  20h   dword 22  1
+     dword 23      joystick reverse (4628a1)
+     dword 24      mouse "Reverse vertical" (4628a5): 1 = mouse forward looks up
+     dword 25      2      rest 0 (joystick calibration)
+     bytes 96h..99h  checksum: sum of dwords 0..36
+   The rest are the game's defaults (its table 4628df).  Without the file the
+   game takes its 1995 defaults: A/Z forward/back, arrows, mouse forward =
+   look down.  Written once, when there is none: modern keys - WASD, mouse
+   fire / throw, Space jump, Shift run, E activate, C crouch - and mouse
+   forward looks up.  The game's own screen changes and saves it as before. */
+static void write_controls(void)
+{
+    static const u32 keys[17] = {
+        0x11, 0x1f, 0x4b, 0x4d, 0x1e, 0x20,   /* W S  arrow left/right  A D */
+        0x81, 0x82, 0x12, 0x38, 0x2a, 0x39,   /* left mouse, right mouse, E, Alt, Left Shift, Space */
+        0x2e, 0x48, 0x50, 0x47, 0x0f          /* C  arrow up/down  Home  Tab */
+    };
+    char path[600];
+    snprintf(path, sizeof path, "%s\\hd\\CONTROLS.DAT", rt_root);
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return;
+    u8 b[0x9a] = {0};
+    u32 d[37] = {0};
+    for (int i = 0; i < 17; i++) d[i] = keys[i];
+    d[17] = 3; d[18] = 3; d[19] = 0x0b; d[20] = 0x0b; d[21] = 0x20; d[22] = 1;
+    d[23] = 0; d[24] = 1; d[25] = 2;
+    u32 sum = 0;
+    for (int i = 0; i < 37; i++) { memcpy(b + i * 4, &d[i], 4); sum += d[i]; }
+    memcpy(b + 0x96, &sum, 4);
+    FILE *f = fopen(path, "wb");
+    if (!f) { rt_log("game: cannot write %s\n", path); return; }
+    fwrite(b, 1, sizeof b, f);
+    fclose(f);
+    rt_log("game: wrote the modern control setup %s\n", path);
+}
+
+/* the 3D view has true widescreen (Video > Widescreen); the runtime's
+   "zoom to the picture" took the dark sky for black bars */
+int game_widescreen_crop(void) { return 0; }
+
 void game_main(int state)
 {
     (void)state;   /* --state <hex>: free for the launcher (Alien Odyssey: which program/save to start with) */
     write_hmiset();
+    write_controls();
     rt_run_program(GAME_FIRST_PROGRAM, "");
 }
 

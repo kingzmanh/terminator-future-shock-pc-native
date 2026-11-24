@@ -131,6 +131,7 @@ void N_hr_begin(void)
     void (*orig)(void) = rt_wrap_orig("N_hr_begin", NULL);
     int n = want_scale();
     u32 ra = RD32(cpu.r[R_ESP]);
+    if (ra == 0x431c84) { extern DWORD tf_mission_frame_ms; tf_mission_frame_ms = GetTickCount(); }
     u32 base = RD32(G_BASE), pitch = RD32(G_PITCH), h = RD32(G_H);
     u32 x0 = RD32(G_X0), x1 = RD32(G_X1);
     int w1 = (x0 == 0 && x1 == SW) ? wide_width() : SW;   /* wide only when the 3D spans the screen */

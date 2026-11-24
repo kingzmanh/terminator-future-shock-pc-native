@@ -104,7 +104,7 @@ void tf_options_menu_build(void *video_menu)
     AppendMenuW(g, MF_POPUP, (UINT_PTR)sv, L"&Shading distance");
     AppendMenuW(g, MF_POPUP, (UINT_PTR)br, L"Start &brightness  (next mission start)");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, ID_WIDE, L"&Wide view  (true widescreen: the 3D view fills a wide window; 16:9 renders at 2x)");
+    AppendMenuW(m, MF_STRING, ID_WIDE, L"&Widescreen  (true: the 3D view fills a wide window and shows more; 16:9 renders at 2x)");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)g, L"&Game fixes  (2014 graphics patch)");
 }
 

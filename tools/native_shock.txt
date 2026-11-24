@@ -19,3 +19,4 @@
 47a5a0 N_hr_flush wrap
 4125e6 N_hr_pixel wrap
 50409c N_hr_pick wrap
+478ed2 N_tf_mouse_poll wrap
