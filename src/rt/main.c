@@ -98,20 +98,28 @@ void rt_jit_register(const FuncEnt *tab, const JitEnt *jit)
 }
 
 /* which template is the code at addr a copy of?  (the bytes the program does
-   not patch must match; small cache of recent buffers) */
+   not patch must match; small cache of recent buffers).  A cache hit is
+   checked against the whole template: templates can share their first bytes
+   (Future Shock's 2- and 3-light routines 475a8c / 475b18 have the same first
+   12), and a buffer address reused by the other one ran the wrong routine -
+   a wall hit by a bullet (its impact light makes 3 lights) went black. */
+static int jit_match(u32 addr, const JitEnt *e)
+{
+    for (u32 k = 0; k < e->len; k++)
+        if (e->mask[k] == '1' && MEM[addr + k] != MEM[e->addr + k]) return 0;
+    return 1;
+}
+
 static const JitEnt *jit_find(u32 addr)
 {
-    static struct { u32 addr; const JitEnt *e; u8 head[8]; } cache[64];
+    static struct { u32 addr; const JitEnt *e; } cache[64];
     unsigned h = (addr >> 2) & 63;
-    if (cache[h].addr == addr && cache[h].e && !memcmp(cache[h].head, MEM + addr, 8)) return cache[h].e;
+    if (cache[h].addr == addr && cache[h].e && jit_match(addr, cache[h].e)) return cache[h].e;
     for (int r = 0; r < njit_regs; r++) {
         if (jit_regs[r].tab != rt_functab) continue;
         for (const JitEnt *e = jit_regs[r].jit; e->addr; e++) {
-            u32 k;
-            for (k = 0; k < e->len; k++)
-                if (e->mask[k] == '1' && MEM[addr + k] != MEM[e->addr + k]) break;
-            if (k == e->len) {
-                cache[h].addr = addr; cache[h].e = e; memcpy(cache[h].head, MEM + addr, 8);
+            if (jit_match(addr, e)) {
+                cache[h].addr = addr; cache[h].e = e;
                 return e;
             }
         }
