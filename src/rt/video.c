@@ -702,6 +702,11 @@ void video_init(void)
         SetMenu(hwnd, g_menu);
         SDL_SetWindowSize(win, 1280, 960);
     }
+    {   /* a game with true widescreen on opens a 16:9 window */
+        extern int game_wide_window(void) __attribute__((weak));
+        extern void video_make_window_wide(void);
+        if (game_wide_window && game_wide_window()) video_make_window_wide();
+    }
     {   /* AO_WINSIZE=WxH: client size for test runs */
         int ww, wh;
         const char *e = getenv(ENV("WINSIZE"));

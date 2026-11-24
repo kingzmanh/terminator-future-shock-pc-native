@@ -76,7 +76,7 @@ static int want_scale(void)
     return n;
 }
 
-int wide_view_on(void) { return settings_int("game", "WideView", 0, 0, 1); }
+int wide_view_on(void) { return settings_int("game", "WideView", 1, 0, 1); }
 
 /* the wide view's 1x width for the window shape (320 = off) */
 static int wide_width(void)

@@ -71,8 +71,8 @@ const char *game_default_ini(void)
            "; StartBrightness: 0 = original, 1 = brighter (the patch), 2 = maximum (F7/F8 change it in game)\r\n"
            "StartBrightness=0\r\n"
            "; WideView: 1 = true widescreen (the 3D view as wide as the window; a view row is\r\n"
-           ";   limited to 1023 pixels, so 16:9 renders at 2x), 0 = the original 4:3 picture\r\n"
-           "WideView=0\r\n";
+           "; limited to 1023 pixels, so 16:9 renders at 2x; on by default), 0 = the original 4:3 picture\r\n"
+           "WideView=1\r\n";
 }
 
 #define ID_DR    2000   /* +0..2 */
@@ -116,8 +116,11 @@ void tf_options_update(void *menu)
     CheckMenuRadioItem(m, ID_PVR, ID_PVR + 3, ID_PVR + o_pvr, MF_BYCOMMAND);
     CheckMenuRadioItem(m, ID_SVR, ID_SVR + 3, ID_SVR + o_svr, MF_BYCOMMAND);
     CheckMenuRadioItem(m, ID_BR, ID_BR + 2, ID_BR + o_br, MF_BYCOMMAND);
-    CheckMenuItem(m, ID_WIDE, MF_BYCOMMAND | (settings_int("game", "WideView", 0, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(m, ID_WIDE, MF_BYCOMMAND | (settings_int("game", "WideView", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
 }
+
+/* the window opens 16:9 while widescreen is on (src/rt/video.c) */
+int game_wide_window(void) { return settings_int("game", "WideView", 1, 0, 1); }
 
 int tf_options_command(int id)
 {
@@ -131,7 +134,7 @@ int tf_options_command(int id)
            default 1280x960) shows nothing new, so turning it on makes the
            window 16:9 (fullscreen already has the screen's shape) */
         extern void video_make_window_wide(void);
-        int on = !settings_int("game", "WideView", 0, 0, 1);
+        int on = !settings_int("game", "WideView", 1, 0, 1);
         settings_set_int("game", "WideView", on);
         if (on) video_make_window_wide();
     }
