@@ -58,6 +58,7 @@ static int rgb_hi_n;
 static HMENU g_menu;
 static HMENU build_menu(void);
 static void set_client_size(int w, int h);
+static const int g_wide_w[3] = { 1280, 1600, 1920 };   /* Window Size: 16:9 widths */
 static void update_checks(void);
 extern void settings_save_video(void);
 
@@ -839,6 +840,8 @@ static HMENU build_menu(void)
         if (game_video_menu_build) game_video_menu_build(video);
     }
     for (int k = 1; k <= 3; k++) { wchar_t t[32]; swprintf(t, 32, L"%d x %d", 640 * k, 480 * k); AppendMenuW(winm, MF_STRING, ID_WIN + k, t); }
+    AppendMenuW(winm, MF_SEPARATOR, 0, NULL);   /* 16:9 - for a game's true widescreen */
+    for (int k = 4; k <= 6; k++) { wchar_t t[32]; swprintf(t, 32, L"%d x %d  (16:9)", g_wide_w[k - 4], g_wide_w[k - 4] * 9 / 16); AppendMenuW(winm, MF_STRING, ID_WIN + k, t); }
     AppendMenuW(view, MF_POPUP, (UINT_PTR)winm, L"&Window Size");
     AppendMenuW(view, MF_STRING, ID_FULLSCREEN, L"&Fullscreen\tAlt+Enter");
     AppendMenuW(view, MF_SEPARATOR, 0, NULL);
@@ -892,6 +895,17 @@ static void set_client_size(int w, int h)
     SetWindowPos(hwnd, NULL, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
 }
 
+/* for game options: a windowed 4:3 client -> wide (true widescreen turned on); fullscreen untouched */
+void video_make_window_wide(void)
+{
+    RECT cr, wa;
+    if (opt_fullscreen || !hwnd || !GetClientRect(hwnd, &cr) || cr.bottom <= 0) return;
+    if ((double)cr.right / cr.bottom > 1.5) return;
+    int w = 1600;
+    if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) while (w > 960 && (w > wa.right - wa.left - 40 || w * 9 / 16 > wa.bottom - wa.top - 80)) w -= 160;
+    set_client_size(w, w * 9 / 16);
+}
+
 void video_menu_command(int id)
 {
     extern void settings_save_video(void);
@@ -905,6 +919,7 @@ void video_menu_command(int id)
     else if (id == ID_INVERTY) opt_mouse_invert = !opt_mouse_invert;
     else if (id >= ID_SENS && id < ID_SENS + 8) opt_mouse_sens = g_sens[id - ID_SENS];
     else if (id > ID_WIN && id <= ID_WIN + 3) { set_client_size(640 * (id - ID_WIN), 480 * (id - ID_WIN)); return; }
+    else if (id >= ID_WIN + 4 && id <= ID_WIN + 6) { int w = g_wide_w[id - ID_WIN - 4]; set_client_size(w, w * 9 / 16); return; }
     else if (id == ID_FULLSCREEN) { video_set_fullscreen(!opt_fullscreen); return; }
     else if (id >= ID_FPSCAP && id < ID_FPSCAP + 7) opt_fps_cap = g_caps[id - ID_FPSCAP];
     else if (id == ID_SHOWFPS) { opt_showfps = !opt_showfps; if (!opt_showfps) SDL_SetWindowTitle(win, GAME_TITLE); }

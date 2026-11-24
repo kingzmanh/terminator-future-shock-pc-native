@@ -126,7 +126,15 @@ int tf_options_command(int id)
     else if (id >= ID_PVR && id <= ID_PVR + 3) { o_pvr = id - ID_PVR; settings_set_int("game", "DrawDistance", o_pvr); }
     else if (id >= ID_SVR && id <= ID_SVR + 3) { o_svr = id - ID_SVR; settings_set_int("game", "ShadeDistance", o_svr); }
     else if (id >= ID_BR && id <= ID_BR + 2) { o_br = id - ID_BR; settings_set_int("game", "StartBrightness", o_br); }
-    else if (id == ID_WIDE) settings_set_int("game", "WideView", !settings_int("game", "WideView", 0, 0, 1));
+    else if (id == ID_WIDE) {
+        /* true widescreen follows the window's shape: a 4:3 window (the
+           default 1280x960) shows nothing new, so turning it on makes the
+           window 16:9 (fullscreen already has the screen's shape) */
+        extern void video_make_window_wide(void);
+        int on = !settings_int("game", "WideView", 0, 0, 1);
+        settings_set_int("game", "WideView", on);
+        if (on) video_make_window_wide();
+    }
     else return 0;
     compute();
     return 1;

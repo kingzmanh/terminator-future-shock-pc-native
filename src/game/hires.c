@@ -227,22 +227,40 @@ void N_hr_pixel(void)
 /* 50409c pick (eax = x, edx = y: what is drawn there - the span list).  The
    game asks between frames too (433ba5: use / fire at the crosshair); after an
    N x / wide frame the list is that frame's one at HR_SPAN, so ask it there. */
+/* <ENV>PICKLOG=1: the pick's result (object, camera-space aim point x/y, depth) - compare 1x and N x */
+static void pick_log(int n, int w1)
+{
+    static int on = -1;
+    if (on < 0) on = getenv(ENV("PICKLOG")) != NULL;
+    if (on) rt_log("pick %dx w%d: obj %08x aim %d,%d z %d\n", n, w1, cpu.r[R_EAX],
+                   (s32)RD32(0x4f9d88), (s32)RD32(0x4f9d8c), (s32)RD32(0x4f9d90));
+}
+
 void N_hr_pick(void)
 {
     void (*orig)(void) = rt_wrap_orig("N_hr_pick", NULL);
     int n = last_n, w1 = last_w1, e = (w1 - SW) / 2;
-    if (active || (n < 2 && w1 == SW)) { orig(); return; }
+    if (active || (n < 2 && w1 == SW)) { orig(); pick_log(1, SW); return; }
     u32 x0 = RD32(G_X0), y0 = RD32(G_Y0), x1 = RD32(G_X1), y1 = RD32(G_Y1);
     WR32(G_X0, (x0 + e) * n); WR32(G_Y0, y0 * n); WR32(G_X1, (x1 + e) * n); WR32(G_Y1, y1 * n);
     u32 px = cpu.r[R_EAX], py = cpu.r[R_EDX];
     u32 qx = (px + e) * n + (n - 1) / 2;
     cpu.r[R_EAX] = qx;
     cpu.r[R_EDX] = py * n + (n - 1) / 2;
+    /* a hit also turns the point into the aim point in camera space:
+       4f9d88/8c = (x - centre) * z / scale (504153..504198) - with the
+       N x / wide view's centre and scale, as the frame was drawn (between
+       frames the 1x view is in place) */
+    u32 cx = RD32(0x485034), cy = RD32(0x485038), sx = RD32(0x48503c), sy = RD32(0x485044);
+    WR32(0x485034, (cx + e) * n + (n - 1) / 2); WR32(0x485038, cy * n + (n - 1) / 2);
+    WR32(0x48503c, sx * n); WR32(0x485044, sy * n);
     rt_hr_span = HR_SPAN;
     orig();
     rt_hr_span = 0;
-    if (RD32(0x4f9d88) == qx) { WR32(0x4f9d88, px); WR32(0x4f9d8c, py); }   /* the pick point, as 1x */
+    WR32(0x485034, cx); WR32(0x485038, cy); WR32(0x48503c, sx); WR32(0x485044, sy);
+    if (RD32(0x4f9d88) == qx) { WR32(0x4f9d88, px); WR32(0x4f9d8c, py); }   /* no hit: the pick point, as 1x */
     WR32(G_X0, x0); WR32(G_Y0, y0); WR32(G_X1, x1); WR32(G_Y1, y1);
+    pick_log(n, w1);
 }
 
 /* 478244: after the span render - back to 1x, merge */
