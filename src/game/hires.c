@@ -123,6 +123,18 @@ static void view_set(int n, int e)
     WR32(0x48503c, sx); WR32(0x485044, sy);
     call4(0x503d14, sx, sy, 0, 0);
     call4(0x503d70, hw, hh, cx, cy);
+    if (e) {
+        /* wide: 506e96 (every frame) turns the frustum-normalised camera matrix
+           back into the texture/lighting rows (+189c..) with 485070 =
+           2000h<<32 / 48506c, and the texture code (533806...) then multiplies
+           by 2 * half width again - the two cancel only for the 4:3 shape.  With
+           the wider half width every texture gradient was off by the widening:
+           stretched near walls, lit faces (muzzle flash) black.  The 4:3 value
+           there (found by putting each derived value back, one group at a time). */
+        u64 c43 = ((u64)sx << 14) / (u64)(v_hw * n);
+        u32 v = c43 ? (u32)(((u64)0x2000 << 32) / c43) : RD32(0x485070);
+        WR32(0x485070, v); WR32(0x506e9d, v);
+    }
 }
 
 /* 503fb8: span buffer init - start of the mission view's 3D */
@@ -329,6 +341,27 @@ int hires_wide_frame(const u32 *pal, const u32 **pix, int *w, int *h, double *as
             }
         }
     }
+    if (settings_int("game", "WideHud", 1, 0, 1))
+        /* the HUD rows (below the 3D) stretched to the full width instead of
+           black corners beside a 4:3 panel - linear across, so the panel's
+           pixels stay even */
+        for (int y = 0; y < SH; y++) {
+            if ((u32)y >= hr_y0 && (u32)y < hr_y1) continue;
+            const u8 *src = hires3d_lo + (size_t)y * SW;
+            u32 *d = wide_rgb + (size_t)(y * n) * W;
+            for (int x = 0; x < W; x++) {
+                double fx = (x + 0.5) * SW / W - 0.5;
+                int i0 = fx < 0 ? 0 : (int)fx, i1 = i0 + 1 < SW ? i0 + 1 : SW - 1;
+                double f = fx - i0; if (f < 0) f = 0;
+                u32 a = pal[src[i0]], b = pal[src[i1]], c = 0xff000000u;
+                for (int sh = 0; sh < 24; sh += 8) {
+                    double v = ((a >> sh) & 255) * (1 - f) + ((b >> sh) & 255) * f;
+                    c |= (u32)(v + 0.5) << sh;
+                }
+                d[x] = c;
+            }
+            for (int yy = 1; yy < n; yy++) memcpy(d + (size_t)yy * W, d, (size_t)W * 4);
+        }
     *pix = wide_rgb; *w = W; *h = H;
     *aspect = (double)w1 / 240.0;              /* 200 rows were shown 4:3: 320 x 240 square */
     return 1;

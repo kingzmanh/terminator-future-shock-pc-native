@@ -3,6 +3,7 @@
 # Audio goes to the real device; mute it in the game's options for tests.
 cd "$(dirname "$0")"
 T=${1:-30}; shift
+export TF_INI="${TF_INI:-$(cygpath -w "$PWD/testcfg/test.ini")}"
 TF_HIDDEN=1 ./tfshock.exe "$@" &
 PID=$!
 i=0

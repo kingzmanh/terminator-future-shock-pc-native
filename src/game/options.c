@@ -72,7 +72,9 @@ const char *game_default_ini(void)
            "StartBrightness=0\r\n"
            "; WideView: 1 = true widescreen (the 3D view as wide as the window; a view row is\r\n"
            "; limited to 1023 pixels, so 16:9 renders at 2x; on by default), 0 = the original 4:3 picture\r\n"
-           "WideView=1\r\n";
+           "WideView=1\r\n"
+           "; WideHud: with widescreen, 1 = the HUD panel stretched to the full width, 0 = the 4:3 panel centred\r\n"
+           "WideHud=1\r\n";
 }
 
 #define ID_DR    2000   /* +0..2 */
@@ -80,6 +82,7 @@ const char *game_default_ini(void)
 #define ID_SVR   2020   /* +0..3 */
 #define ID_BR    2030   /* +0..2 */
 #define ID_WIDE  2040
+#define ID_WHUD  2041
 
 void tf_options_menu_build(void *video_menu)
 {
@@ -105,6 +108,7 @@ void tf_options_menu_build(void *video_menu)
     AppendMenuW(g, MF_POPUP, (UINT_PTR)br, L"Start &brightness  (next mission start)");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, ID_WIDE, L"&Widescreen  (true: the 3D view fills a wide window and shows more; 16:9 renders at 2x)");
+    AppendMenuW(m, MF_STRING, ID_WHUD, L"Widescreen &HUD  (the panel stretched to the full width)");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)g, L"&Game fixes  (2014 graphics patch)");
 }
 
@@ -117,6 +121,7 @@ void tf_options_update(void *menu)
     CheckMenuRadioItem(m, ID_SVR, ID_SVR + 3, ID_SVR + o_svr, MF_BYCOMMAND);
     CheckMenuRadioItem(m, ID_BR, ID_BR + 2, ID_BR + o_br, MF_BYCOMMAND);
     CheckMenuItem(m, ID_WIDE, MF_BYCOMMAND | (settings_int("game", "WideView", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(m, ID_WHUD, MF_BYCOMMAND | (settings_int("game", "WideHud", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
 }
 
 /* the window opens 16:9 while widescreen is on (src/rt/video.c) */
@@ -138,6 +143,7 @@ int tf_options_command(int id)
         settings_set_int("game", "WideView", on);
         if (on) video_make_window_wide();
     }
+    else if (id == ID_WHUD) settings_set_int("game", "WideHud", !settings_int("game", "WideHud", 1, 0, 1));
     else return 0;
     compute();
     return 1;

@@ -235,6 +235,16 @@ void rt_noreturn(u32 at) { rt_fatal("noreturn call returned at %08x", at); }
 void rt_divide_error(u32 at, u32 len)
 {
     extern u32 dpmi_exc_handler(int n);
+    {   /* <ENV>DIVLOG=1: each faulting address, first 3 times (an engine setup that overflows) */
+        static int on = -1; static u32 seen[64]; static int cnt[64], ns;
+        if (on < 0) on = getenv(ENV("DIVLOG")) != NULL;
+        if (on) {
+            int i = 0;
+            while (i < ns && seen[i] != at) i++;
+            if (i == ns && ns < 64) { seen[ns] = at; cnt[ns++] = 0; }
+            if (i < 64 && cnt[i]++ < 3) rt_log("divide error at %08x (eax %08x edx %08x)\n", at, cpu.r[R_EAX], cpu.r[R_EDX]);
+        }
+    }
     u32 h = dpmi_exc_handler(0);
     void (*fn)(void) = h ? rt_lookup(h) : NULL;
     if (!fn) rt_fatal("divide error at %08x", at);
