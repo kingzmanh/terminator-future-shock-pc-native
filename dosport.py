@@ -149,13 +149,37 @@ def configure(P):
 # Audio goes to the real device; mute it in the game's options for tests.
 cd "$(dirname "$0")"
 T=${1:-30}; shift
+# tests use their own settings (testcfg/test.ini, not in git) when it exists:
+# the player's ini stays as they set it
+[ -f testcfg/test.ini ] && export %sINI="${%sINI:-$(cygpath -w "$PWD/testcfg/test.ini")}"
 %sHIDDEN=1 ./%s.exe "$@" &
 PID=$!
 i=0
 while kill -0 $PID 2>/dev/null && [ $i -lt $T ]; do sleep 1; i=$((i+1)); done
 kill $PID 2>/dev/null && echo "(killed after ${T}s)"
 tail -c 3000 %s.log
-''' % (P['env'], P['short'], P['short']))
+''' % (P['env'], P['env'], P['env'], P['short'], P['short']))
+    wr('run_restart_test.sh', '''#!/bin/sh
+# Restart test: run 1 is killed hard in the middle (like a crash, or the game
+# ended from the Task Manager) and leaves whatever temporary / swap / save
+# files it had; run 2 starts again with them there and must reach its first
+# screens cleanly.  (Future Shock crashed at start-up on its own leftover
+# swap files.)  ./run_restart_test.sh [T1] [T2]
+#   T1 seconds of run 1 (default 45) - set %sKEYS / CLICK / TYPE to get into play
+#   T2 seconds of run 2 (default 20) - started without the test scripts
+cd "$(dirname "$0")"
+T1=${1:-45}; T2=${2:-20}
+ls -1 game/hd > .restart_before 2>/dev/null
+./run_test.sh "$T1" > /dev/null 2>&1
+cp %s.log %s.run1.log
+ls -1 game/hd > .restart_after 2>/dev/null
+echo "files run 1 left in game/hd:"; comm -13 .restart_before .restart_after | sed 's/^/  /'
+unset %sKEYS %sCLICK %sTYPE %sMOUSE
+./run_test.sh "$T2" > /dev/null 2>&1
+rm -f .restart_before .restart_after
+if grep -q "FATAL" %s.log; then echo "RUN 2 FAILED:"; grep -A2 "FATAL" %s.log; exit 1; fi
+echo "run 2 started cleanly (log: %s.log, run 1: %s.run1.log)"
+''' % ((P['env'],) + (P['short'],) * 2 + (P['env'],) * 4 + (P['short'],) * 4))
     wr('installer/setup.manifest', '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity version="1.0.0.0" name="%sPCNative.Setup" type="win32"/>

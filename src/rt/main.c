@@ -97,6 +97,23 @@ void rt_jit_register(const FuncEnt *tab, const JitEnt *jit)
     if (njit_regs < 8) { jit_regs[njit_regs].tab = tab; jit_regs[njit_regs].jit = jit; njit_regs++; }
 }
 
+/* at program load: templates that begin with the same fixed bytes - harmless
+   now (a cache hit is checked against the whole template, jit_match), but
+   worth knowing: before that check Future Shock's 2- and 3-light routines
+   (same first 12 bytes) ran each other's code and walls went black */
+static void jit_check_heads(void)
+{
+    for (int r = 0; r < njit_regs; r++) {
+        if (jit_regs[r].tab != rt_functab) continue;
+        for (const JitEnt *a = jit_regs[r].jit; a->addr; a++)
+            for (const JitEnt *b = a + 1; b->addr; b++) {
+                u32 k = 0, len = a->len < b->len ? a->len : b->len;
+                while (k < len && a->mask[k] == '1' && b->mask[k] == '1' && MEM[a->addr + k] == MEM[b->addr + k]) k++;
+                if (k >= 8) rt_log("jit: templates %08x and %08x begin with the same %u bytes\n", a->addr, b->addr, k);
+            }
+    }
+}
+
 /* which template is the code at addr a copy of?  (the bytes the program does
    not patch must match; small cache of recent buffers).  A cache hit is
    checked against the whole template: templates can share their first bytes
@@ -530,6 +547,7 @@ int rt_run_program(const char *name, const char *args)
     rt_code_lo = li.obj_base[0];
     rt_code_hi = li.obj_base[0] + li.obj_size[0];
     rt_log("loaded %s: entry %08x stack %08x\n", m->name, li.entry, li.stack);
+    jit_check_heads();
     setup_process(m->dospath, args);
     dos_set_start(m->dospath);
     memset(&cpu, 0, sizeof cpu);

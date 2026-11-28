@@ -76,6 +76,26 @@ static void write_controls(void)
    "zoom to the picture" took the dark sky for black bars */
 int game_widescreen_crop(void) { return 0; }
 
+/* the window was closed (src/rt/irq.c): the game deletes its virtual-memory
+   swap files hd\TFS_SWAP.nnn when it quits - closing the window skips that.
+   They are harmless now (it deletes leftovers at start, int 21h 51h fix) but
+   should not pile up. */
+void game_on_close(void)
+{
+    extern void dos_close_all(void);
+    dos_close_all();
+    char pat[600], f[700];
+    snprintf(pat, sizeof pat, "%s\\hd\\TFS_SWAP.*", rt_root);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        snprintf(f, sizeof f, "%s\\hd\\%s", rt_root, fd.cFileName);
+        if (DeleteFileA(f)) rt_log("game: deleted %s\n", fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
 void game_main(int state)
 {
     (void)state;   /* --state <hex>: free for the launcher (Alien Odyssey: which program/save to start with) */

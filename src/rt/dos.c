@@ -304,9 +304,33 @@ static void dos_open(int create)
 
 static HANDLE get_h(int n) { return (n >= 0 && n < 64) ? handles[n] : NULL; }
 
+/* the window was closed: close what the program had open (written data is on disk) */
+void dos_close_all(void)
+{
+    for (int i = 5; i < 64; i++)
+        if (handles[i]) { CloseHandle(handles[i]); handles[i] = NULL; }
+}
+
+/* DOS call audit: every int 21h function the program uses, logged the first
+   time with its registers and caller ("dos: fn 4Eh first use ...").  The ones
+   whose DOS/4GW behaviour differs from plain DOS or that hand back addresses
+   are marked "CHECK" - compare with KNOWLEDGE.md "DOS/4GW calls". */
+static void dos_audit(u32 ah)
+{
+    static u8 seen[256];
+    if (seen[ah]) return;
+    seen[ah] = 1;
+    static const u8 check[] = { 0x1a, 0x25, 0x2f, 0x35, 0x44, 0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x51, 0x62, 0x65, 0x71 };
+    int c = 0;
+    for (size_t i = 0; i < sizeof check; i++) if (check[i] == ah) c = 1;
+    rt_log("dos: fn %02Xh first use%s (al %02x ebx %08x ecx %08x edx %08x)\n", ah, c ? " CHECK" : "",
+           AL, cpu.r[R_EBX], cpu.r[R_ECX], cpu.r[R_EDX]);
+}
+
 void rt_int21(void)
 {
     u32 ah = AH;
+    dos_audit(ah);
     cpu.cf = 0;
     switch (ah) {
     case 0x01: case 0x07: case 0x08: { /* character input */
@@ -408,7 +432,7 @@ void rt_int21(void)
         read_gstr(ptr_ds(cpu.r[R_EDX]), g, sizeof g);
         int w = host_path(g, h, 1);
         if (!w) { fail(2); break; }
-        if (w == 2 || !DeleteFileA(h)) fail(5);
+        if (w == 2 || !DeleteFileA(h)) { rt_log("dos: delete '%s' failed (%lu)\n", g, GetLastError()); fail(5); }
         break;
     }
     case 0x42: {
@@ -521,7 +545,12 @@ void rt_int21(void)
         }
         break;
     }
-    case 0x51:                          /* get PSP (undocumented twin of 62h) */
+    /* get PSP: under DOS/4GW 62h gives the PSP's selector, but 51h passes
+       through to DOS and gives its real-mode SEGMENT - Future Shock does
+       51h, shl 4, +80h = the default DTA (the PSP is at linear 1000h).  With
+       the selector it read its find-file results from the wrong place: old
+       swap files at start-up were deleted as "tfs_swap.000" -> error -> crash. */
+    case 0x51: SETBX(0x1000 >> 4); break;
     case 0x62: SETBX(SEL_PSP); break;
     case 0xff:
         if (AL == 0) { cpu.r[R_EAX] = 0xffff3447; break; } /* DOS/4G-compatible extender present */

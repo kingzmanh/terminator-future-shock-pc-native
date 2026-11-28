@@ -111,13 +111,52 @@ void input_pump(void)
     }
     {   /* AO_KEYS=ms:sc:hold[;ms:sc:hold...]: scripted key presses (hex set-1
            scancode, hold time in ms) for test runs; holds may overlap
-           (e.g. Shift + a move key) */
-        enum { KMAX = 64 };
-        static int init, n, kms[KMAX], ksc[KMAX], khold[KMAX], kstate[KMAX];   /* 0 waiting, 1 down, 2 done */
+           (e.g. Shift + a move key).
+           AO_TYPE=ms:text[;ms:text...]: types text from ms on (one key every
+           120 ms, held 60 ms; capitals and shifted signs with Shift) - names,
+           cheat codes.  {sc} = one key by hex scancode, {sc+sc} = keys held
+           together (300 ms, e.g. {38+2b} = Alt+\ ), {n} = newline (Enter).
+           ';' ends a text: type it as {27}. */
+        enum { KMAX = 256 };
+        static int init, n, kms[KMAX], ksc[KMAX], khold[KMAX], kstate[KMAX], kasc[KMAX];   /* 0 waiting, 1 down, 2 done */
         if (!init) {
             const char *p = getenv(ENV("KEYS"));
             while (p && *p && n < KMAX) {
-                if (sscanf(p, "%d:%x:%d", &kms[n], &ksc[n], &khold[n]) == 3) n++;
+                if (sscanf(p, "%d:%x:%d", &kms[n], &ksc[n], &khold[n]) == 3) kasc[n++] = -1;
+                p = strchr(p, ';'); if (p) p++;
+            }
+            p = getenv(ENV("TYPE"));
+            while (p && *p) {
+                int t;
+                const char *c = strchr(p, ':');
+                if (sscanf(p, "%d", &t) != 1 || !c) break;
+                for (c++; *c && *c != ';' && n < KMAX - 3; t += 120) {
+                    if (*c == '{') {
+                        const char *e = strchr(c, '}');
+                        if (!e) break;
+                        if (c[1] == 'n' && c + 2 == e) { kms[n] = t; ksc[n] = 0x1c; khold[n] = 60; kasc[n++] = 13; }
+                        else for (const char *q = c + 1; q < e && n < KMAX; ) {
+                            unsigned sc; int len;
+                            if (sscanf(q, "%x%n", &sc, &len) != 1) break;
+                            kms[n] = t + (int)(q - (c + 1)); ksc[n] = (int)sc; khold[n] = 300; kasc[n++] = -1;
+                            q += len; if (*q == '+') q++;
+                        }
+                        if (strchr(c, '+') && strchr(c, '+') < e) t += 300;
+                        c = e + 1;
+                        continue;
+                    }
+                    int sc = -1, sh = 0;
+                    for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; i++) {
+                        if (keymap[i].lo == *c && keymap[i].lo) { sc = keymap[i].sc; break; }
+                        if (keymap[i].hi == *c && keymap[i].hi) { sc = keymap[i].sc; sh = 1; break; }
+                    }
+                    if (sc >= 0 && *c >= 'A' && *c <= 'Z') sh = 1;
+                    if (sc >= 0) {
+                        if (sh) { kms[n] = t - 20; ksc[n] = 0x2a; khold[n] = 100; kasc[n++] = -1; }
+                        kms[n] = t; ksc[n] = sc; khold[n] = 60; kasc[n++] = (u8)*c;
+                    }
+                    c++;
+                }
                 p = strchr(p, ';'); if (p) p++;
             }
             init = 1;
@@ -125,7 +164,8 @@ void input_pump(void)
         for (int k = 0; k < n; k++) {
             if (kstate[k] == 0 && now >= (u64)kms[k]) {
                 u8 ascii = 0;   /* the BIOS buffer gets the ASCII code a real key press gives */
-                for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; i++) if (keymap[i].sc == ksc[k]) { ascii = (u8)keymap[i].lo; break; }
+                if (kasc[k] >= 0) ascii = (u8)kasc[k];
+                else for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; i++) if (keymap[i].sc == ksc[k]) { ascii = (u8)keymap[i].lo; break; }
                 kbd_push_scancode((u8)ksc[k]); bios_key_put((u16)(ksc[k] << 8 | ascii)); rt_irq_pending = 1; kstate[k] = 1; rt_log("test: key %02x\n", ksc[k]);
             }
             else if (kstate[k] == 1 && now >= (u64)(kms[k] + khold[k])) { kbd_push_scancode((u8)(ksc[k] | 0x80)); rt_irq_pending = 1; kstate[k] = 2; }
@@ -161,10 +201,18 @@ void input_pump(void)
     }
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
-        case SDL_QUIT:
+        case SDL_QUIT: {
+            /* closing the window ends the program without its own exit code:
+               the game's hook does that clean-up (Future Shock: the swap
+               files it deletes when it quits), then the open files close */
+            extern void game_on_close(void) __attribute__((weak));
+            extern void dos_close_all(void);
             rt_log("window closed\n");
+            if (game_on_close) game_on_close();
+            dos_close_all();
             SDL_Quit();
             exit(0);
+        }
         case SDL_KEYDOWN: case SDL_KEYUP: {
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_RETURN && (ev.key.keysym.mod & KMOD_ALT)) {
                 extern int opt_fullscreen;
