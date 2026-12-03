@@ -17,9 +17,6 @@ driver and the HMI sound drivers with code written for today's PCs. It doesn't u
   game's own renderer, not just scaled up.
 - **True widescreen** – Video > Widescreen: the 3D view fills a 16:9 window and shows more to the sides
   (same field of view up and down); the status panel is stretched across the full width. On by default.
-- **Smooth distant textures** – Video > Smooth distant textures: the engine reads one texel per pixel at
-  any distance and draws far floor from a one-row strip, which puts rows of dashes across the far ground;
-  far surfaces now read a filtered copy of their texture (software mipmapping). On by default.
 - **Modern controls** – WASD to move, mouse to look and aim (not inverted), left button fire, right button
   throw, Space jump, Shift run, E activate, C crouch. The game's own Controls screen still changes them.
   The mouse pointer is free in the menus, so the window's menu bar is easy to reach.
@@ -38,7 +35,7 @@ driver and the HMI sound drivers with code written for today's PCs. It doesn't u
 
 Menu bar of the game window (or `tfshock_pc.ini` next to the exe):
 
-- **Video** – Fullscreen, Window Size, Internal Resolution (1x–3x), Smooth distant textures, Widescreen (on / HUD across the full
+- **Video** – Fullscreen, Window Size, Internal Resolution (1x–3x), Widescreen (on / HUD across the full
   width), Advanced (upscale filter, sharpening, FXAA, aspect ratio, frame limit, FPS counter)
 - **Game** – Draw distance, Shading distance, Damage radius, Start brightness
 - **Help** – Controls, About

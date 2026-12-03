@@ -55,20 +55,6 @@ void tf_options_frame(void)
     compute();
     WR32(0x46c828, pvr_v[o_pvr]);
     WR32(0x46c830, svr_v[o_svr]);
-    {   /* far floor: beyond the detail level's distance (table 46c800 +4,
-           threshold 485020 = 2^32 / distance, set by 503cfc) the span
-           routines (51f760...) copy a one-row "far strip" instead of the
-           texture - every far screen row the same dash pattern: the lines
-           across the ground.  With the distance texture filter the real
-           texture is drawn there (filtered, src/game/texfilter.c). */
-        extern int tf_texfilter_on(void);
-        extern void tf_texfilter_frame(void);
-        tf_texfilter_frame();
-        u32 lvl = RD32(0x46c83c), dist = lvl < 3 ? RD32(0x46c800 + lvl * 0x14 + 4) : 0;
-        extern int tf_texfilter_active(void);
-        if (tf_texfilter_active()) WR32(0x485020, 0);
-        else if (dist) WR32(0x485020, (u32)(0x100000000ull / dist));
-    }
 }
 
 const char *game_default_ini(void)
@@ -88,12 +74,7 @@ const char *game_default_ini(void)
            "; limited to 1023 pixels, so 16:9 renders at 2x; on by default), 0 = the original 4:3 picture\r\n"
            "WideView=1\r\n"
            "; WideHud: with widescreen, 1 = the HUD panel stretched to the full width, 0 = the 4:3 panel centred\r\n"
-           "WideHud=1\r\n"
-           "; TexFilter: 1 = distant textures smoothed (no rows of dashes on the far ground: the game reads one\r\n"
-           ";   texel a pixel at any distance and draws far floor from a one-row strip), 0 = the original look\r\n"
-           "TexFilter=1\r\n"
-           "; FillCracks: 1 = thin uncovered rows between far ground polygons take the colour around them\r\n"
-           "FillCracks=1\r\n";
+           "WideHud=1\r\n";
 }
 
 #define ID_DR    2000   /* +0..2 */
@@ -102,7 +83,6 @@ const char *game_default_ini(void)
 #define ID_BR    2030   /* +0..2 */
 #define ID_WIDE  2040
 #define ID_WHUD  2041
-#define ID_TEXF  2042
 
 /* Video menu: Widescreen > On / HUD across the full width */
 void tf_options_menu_build(void *video_menu)
@@ -111,7 +91,6 @@ void tf_options_menu_build(void *video_menu)
     AppendMenuW(w, MF_STRING, ID_WIDE, L"&On");
     AppendMenuW(w, MF_STRING, ID_WHUD, L"&HUD across the full width");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)w, L"Wide&screen");
-    AppendMenuW(m, MF_STRING, ID_TEXF, L"&Smooth distant textures");
 }
 
 /* Game menu: the 2014 graphics patch's options */
@@ -149,7 +128,6 @@ void tf_options_update(void *menu)
     CheckMenuRadioItem(m, ID_BR, ID_BR + 2, ID_BR + o_br, MF_BYCOMMAND);
     CheckMenuItem(m, ID_WIDE, MF_BYCOMMAND | (settings_int("game", "WideView", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(m, ID_WHUD, MF_BYCOMMAND | (settings_int("game", "WideHud", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
-    CheckMenuItem(m, ID_TEXF, MF_BYCOMMAND | (settings_int("game", "TexFilter", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
 }
 
 /* the window opens 16:9 while widescreen is on (src/rt/video.c) */
@@ -172,7 +150,6 @@ int tf_options_command(int id)
         if (on) video_make_window_wide();
     }
     else if (id == ID_WHUD) settings_set_int("game", "WideHud", !settings_int("game", "WideHud", 1, 0, 1));
-    else if (id == ID_TEXF) settings_set_int("game", "TexFilter", !settings_int("game", "TexFilter", 1, 0, 1));
     else return 0;
     compute();
     return 1;

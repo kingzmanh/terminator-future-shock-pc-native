@@ -137,59 +137,6 @@ static void view_set(int n, int e)
     }
 }
 
-/* Cracks in the far ground (the user: "what are those lines").  The game
-   never clears the screen: where no polygon covers a pixel, what was there
-   before stays.  Far away the ground polygons leave thin rows uncovered, so
-   the old picture shows through as rows of light dashes - the original does
-   it at 1x too.  Before the pass the 3D rows get a colour the frame does not
-   use; afterwards a pixel still of that colour with drawn pixels just above
-   and below it (same column, a few rows) is a crack and takes the nearer
-   one's colour; any other untouched pixel (the sky) gets back what was
-   there.  [game] FillCracks=1. */
-static u8 *crack_pre;
-static size_t crack_size;
-static int crack_on, crack_sent = -1;
-static u32 crack_y0, crack_y1, crack_W;
-
-static void crack_mark(int W, int n)
-{
-    crack_on = settings_int("game", "FillCracks", 1, 0, 1) && crack_sent >= 0;
-    if (!crack_on) return;
-    crack_y0 = s_y0 * (u32)n; crack_y1 = s_y1 * (u32)n; crack_W = (u32)W;
-    size_t sz = (size_t)W * (crack_y1 - crack_y0);
-    if (crack_size < sz) { free(crack_pre); crack_pre = malloc(sz); crack_size = sz; }
-    if (!crack_pre) { crack_on = 0; return; }
-    memcpy(crack_pre, MEM + HR_COL + crack_y0 * W, sz);
-    memset(MEM + HR_COL + crack_y0 * W, crack_sent, sz);
-}
-
-static void crack_fill(int n)
-{
-    u32 W = crack_W, H = crack_y1 - crack_y0;
-    u8 *b = MEM + HR_COL + crack_y0 * W;
-    static u32 hist[256];
-    memset(hist, 0, sizeof hist);
-    if (crack_on) {
-        u8 s = (u8)crack_sent;
-        int k = 3 * n;                       /* crack height: up to 3 rows of the 1x picture */
-        for (u32 y = 0; y < H; y++)
-            for (u32 x = 0; x < W; x++) {
-                u8 *p = b + y * W + x;
-                if (*p != s) continue;
-                int up = -1, dn = -1;
-                for (int d = 1; d <= k && (s32)y - d >= 0; d++) if (p[-(s32)(d * W)] != s) { up = d; break; }
-                if (up > 0) for (int d = 1; d <= k && y + d < H; d++) if (p[d * W] != s) { dn = d; break; }
-                if (up > 0 && dn > 0) *p = up <= dn ? p[-(s32)(up * W)] : p[dn * W];
-                else *p = crack_pre[y * W + x];
-            }
-    }
-    for (u32 i = 0; i < W * H; i += 3) hist[b[i]]++;
-    /* next frame's marker: a colour this frame did not use */
-    int best = -1;
-    for (int c = 1; c < 256; c++) if (!hist[c]) { best = c; break; }
-    crack_sent = best;
-}
-
 /* 503fb8: span buffer init - start of the mission view's 3D */
 void N_hr_begin(void)
 {
@@ -222,7 +169,6 @@ void N_hr_begin(void)
             memset(d + (e + SW) * n, s[SW - 1], (size_t)e * n);
         }
     }
-    crack_mark(W, n);
     rt_hr_n = (u32)n; rt_hr_w = (u32)w1; rt_hr_on = 1; rt_hr_rowtab = HR_ROW; rt_hr_span = HR_SPAN;
     WR32(G_BASE, HR_COL); WR32(G_PITCH, (u32)W); WR32(G_H, (u32)(SH * n));
     WR32(G_X0, (s_x0 + (e ? 0 : 0)) * n); WR32(G_Y0, s_y0 * n);
@@ -248,8 +194,6 @@ static void hr_finish(void)
     WR32(G_X0, s_x0); WR32(G_Y0, s_y0); WR32(G_X1, s_x1); WR32(G_Y1, s_y1);
     rt_hr_n = 1; rt_hr_w = SW; rt_hr_on = 0; rt_hr_rowtab = 0; rt_hr_span = 0;
     view_set(1, 0);
-    crack_W = (u32)W; crack_y0 = s_y0 * (u32)n; crack_y1 = s_y1 * (u32)n;
-    crack_fill(n);
     size_t sz = (size_t)W * SH * n;
     if (hr_size < sz) {
         free(hr_pix); free(hr_mask);

@@ -21,10 +21,3 @@
 50409c N_hr_pick wrap
 478ed2 N_tf_mouse_poll wrap
 44d49b N_hr_stars wrap
-# distance texture filter (src/game/texfilter.c)
-51f760 N_tf_span_51f760 wrap
-520740 N_tf_span_520740 wrap
-51e9a0 N_tf_span_51e9a0 wrap
-52fa40 N_tf_span_52fa40 wrap
-52f400 N_tf_span_52f400 wrap
-504220 N_tf_obj_setup wrap
