@@ -17,5 +17,6 @@
   "cd_files": [
     "SHOCK/GAMEDATA/MDMDMAPS.BSA"
   ],
-  "icon_lbm": ""
+  "icon_lbm": "",
+  "icon_file": "game/hd/SHOCK.ICO"
 }

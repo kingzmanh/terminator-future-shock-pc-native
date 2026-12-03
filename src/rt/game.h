@@ -12,4 +12,6 @@
 #define HAVE_HIRES3D 0
 #define HAVE_HMP 0
 #define HAVE_MODEX 0
+#define HAVE_NETUDP 0
 #define HAVE_SOS 1
+#define HAVE_WIDE 0

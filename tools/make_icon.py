@@ -1,7 +1,7 @@
 """Dev-build icon from the game's emblem picture on the CD.
 usage: make_icon.py <picture> out.ico [black]
   black: keep a solid black square behind the emblem (default: transparent)
-  picture: an LBM (Alien Odyssey's A.LBM) or an FLI/FLC animation - FLI:
+  picture: an .ico (the game's own Windows icon), an LBM (Alien Odyssey's A.LBM) or an FLI/FLC animation - FLI:
   first frame, the emblem above the title text (Quarantine's TITLE.FLI:
   the golden biohazard sign), 320x200 pixels shown at 4:3 so stretched 1.2x."""
 import sys, os
@@ -9,6 +9,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 
 src = sys.argv[1]
+if src.lower().endswith('.ico'):
+    # the game's own Windows icon (Future Shock's SHOCK.ICO, 32x32): its pixels
+    # as they are, enlarged in whole steps so the big icon sizes stay crisp
+    ico = Image.open(src)
+    big = max(ico.info.get('sizes', {ico.size}))
+    ico.size = big
+    im = ico.convert('RGBA')
+    k = max(1, 256 // im.width)
+    im = im.resize((im.width * k, im.height * k), Image.NEAREST)
+    im.save(sys.argv[2], sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    sys.exit(0)
 if src.lower().endswith(('.fli', '.flc')):
     from fli import frames
     w, h, pix, pal = next(frames(src))

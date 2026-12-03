@@ -3,4 +3,4 @@ TITLE := The Terminator: Future Shock
 SHORT := tfshock
 EXE := tfshock.exe
 MODS := shock:SHOCK:shock
-ICON_SRC ?=
+ICON_SRC ?= game/hd/SHOCK.ICO
