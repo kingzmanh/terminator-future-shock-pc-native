@@ -236,6 +236,25 @@ void N_hr_pixel(void)
     cpu.r[R_ESP] += 4;
 }
 
+/* 44d49b stars: projected with the view (N x / wide during the pass), then
+   clipped against the screen rectangle 4592d0..dc, which stays 320x200 - at
+   2x/3x only the stars in the top-left part passed (hidden behind what is
+   there), in the wide view none in the middle.  The pass's rectangle while
+   the stars are drawn; the rest of the game keeps its own. */
+void N_hr_stars(void)
+{
+    void (*orig)(void) = rt_wrap_orig("N_hr_stars", NULL);
+    if (!active) { orig(); return; }
+    int n = n_cur, e = (w1_cur - SW) / 2, W = w1_cur * n;
+    u32 x0 = RD32(0x4592d0), y0 = RD32(0x4592d4), x1 = RD32(0x4592d8), y1 = RD32(0x4592dc);
+    WR32(0x4592d0, x0 * n); WR32(0x4592d4, y0 * n);
+    WR32(0x4592d8, (e && x1 >= SW) ? (u32)W : (x1 + e) * n);
+    WR32(0x4592dc, y1 * n);
+    if (e && x0 > 0) WR32(0x4592d0, (x0 + e) * n);
+    orig();
+    WR32(0x4592d0, x0); WR32(0x4592d4, y0); WR32(0x4592d8, x1); WR32(0x4592dc, y1);
+}
+
 /* 50409c pick (eax = x, edx = y: what is drawn there - the span list).  The
    game asks between frames too (433ba5: use / fire at the crosshair); after an
    N x / wide frame the list is that frame's one at HR_SPAN, so ask it there. */
