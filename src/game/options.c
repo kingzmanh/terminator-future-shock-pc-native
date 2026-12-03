@@ -84,12 +84,22 @@ const char *game_default_ini(void)
 #define ID_WIDE  2040
 #define ID_WHUD  2041
 
+/* Video menu: Widescreen > On / HUD across the full width */
 void tf_options_menu_build(void *video_menu)
 {
-    HMENU m = (HMENU)video_menu, g = CreatePopupMenu(), dr = CreatePopupMenu(), pv = CreatePopupMenu(),
+    HMENU m = (HMENU)video_menu, w = CreatePopupMenu();
+    AppendMenuW(w, MF_STRING, ID_WIDE, L"&On");
+    AppendMenuW(w, MF_STRING, ID_WHUD, L"&HUD across the full width");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)w, L"Wide&screen");
+}
+
+/* Game menu: the 2014 graphics patch's options */
+void tf_options_game_menu_build(void *game_menu)
+{
+    HMENU g = (HMENU)game_menu, dr = CreatePopupMenu(), pv = CreatePopupMenu(),
           sv = CreatePopupMenu(), br = CreatePopupMenu();
     AppendMenuW(dr, MF_STRING, ID_DR + 0, L"Original  (4400)");
-    AppendMenuW(dr, MF_STRING, ID_DR + 1, L"Enemies' AI radius  (2000 - the fix, default)");
+    AppendMenuW(dr, MF_STRING, ID_DR + 1, L"Enemies' AI radius  (2000, fix)");
     AppendMenuW(dr, MF_STRING, ID_DR + 2, L"Draw distance");
     AppendMenuW(pv, MF_STRING, ID_PVR + 0, L"Original  (2432)");
     AppendMenuW(pv, MF_STRING, ID_PVR + 1, L"2944");
@@ -100,16 +110,12 @@ void tf_options_menu_build(void *video_menu)
     AppendMenuW(sv, MF_STRING, ID_SVR + 2, L"3024");
     AppendMenuW(sv, MF_STRING, ID_SVR + 3, L"4048");
     AppendMenuW(br, MF_STRING, ID_BR + 0, L"Original");
-    AppendMenuW(br, MF_STRING, ID_BR + 1, L"Brighter  (the patch)");
+    AppendMenuW(br, MF_STRING, ID_BR + 1, L"Brighter");
     AppendMenuW(br, MF_STRING, ID_BR + 2, L"Maximum");
-    AppendMenuW(g, MF_POPUP, (UINT_PTR)dr, L"&Damage radius");
     AppendMenuW(g, MF_POPUP, (UINT_PTR)pv, L"D&raw distance");
     AppendMenuW(g, MF_POPUP, (UINT_PTR)sv, L"&Shading distance");
-    AppendMenuW(g, MF_POPUP, (UINT_PTR)br, L"Start &brightness  (next mission start)");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, ID_WIDE, L"&Widescreen  (true: the 3D view fills a wide window and shows more; 16:9 renders at 2x)");
-    AppendMenuW(m, MF_STRING, ID_WHUD, L"Widescreen &HUD  (the panel stretched to the full width)");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)g, L"&Game fixes  (2014 graphics patch)");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)dr, L"&Damage radius");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)br, L"Start &brightness");
 }
 
 void tf_options_update(void *menu)

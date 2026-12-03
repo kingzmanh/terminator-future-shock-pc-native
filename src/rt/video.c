@@ -44,6 +44,10 @@ extern int opt_fullscreen, opt_filter, opt_sharpen, opt_fxaa, opt_aspect, opt_vs
 /* a high-resolution 3D layer (libs/brender_hires, Quarantine's hires.c):
    weak, so ports without one link; hires3d_scales: bit s = scale s offered */
 extern int hires3d_frame(const u8 **pix, const u8 **mask, int *w, int *h) __attribute__((weak));
+/* src/game may define game_hires_program(name): 0 = this program never draws N x frames
+   (a movie player / tool the game runs) - the presenter shows its 1x frames then */
+extern int game_hires_program(const char *mod) __attribute__((weak));
+static int hires_program_ok(void) { return !game_hires_program || game_hires_program(rt_module); }
 extern int hires3d_scales(void) __attribute__((weak));
 extern void hires3d_base(int *w, int *h) __attribute__((weak));   /* the game's resolution the scales multiply */
 /* 0 = the game has its own true widescreen (or dark scenes that the
@@ -57,6 +61,7 @@ static u32 *rgb_hi;
 static int rgb_hi_n;
 static HMENU g_menu;
 static HMENU build_menu(void);
+static void menu_dump(HMENU m, int depth);
 static void set_client_size(int w, int h);
 static const int g_wide_w[3] = { 1280, 1600, 1920 };   /* Window Size: 16:9 widths */
 static void update_checks(void);
@@ -696,6 +701,7 @@ void video_init(void)
     d3d_ok = hwnd && d3d_init();
     if (!d3d_ok) rt_fatal("Direct3D 9 is not available on this PC.");
     g_menu = build_menu();
+    if (getenv(ENV("MENUDUMP"))) menu_dump(g_menu, 0);
     update_checks();
     if (getenv(ENV("NOMENU"))) { rt_log("video: menu disabled\n"); return; }
     if (!opt_fullscreen) {
@@ -794,88 +800,109 @@ static void update_checks(void)
 static HMENU build_menu(void)
 {
     HMENU bar = CreateMenu(), video = CreatePopupMenu(), res = CreatePopupMenu(), asp = CreatePopupMenu(),
-          filt = CreatePopupMenu(), sharp = CreatePopupMenu(), view = CreatePopupMenu(), winm = CreatePopupMenu(),
+          filt = CreatePopupMenu(), sharp = CreatePopupMenu(), winm = CreatePopupMenu(),
           help = CreatePopupMenu(), input = CreatePopupMenu(), sens = CreatePopupMenu(), wide = CreatePopupMenu();
     /* sizes are multiples of the game's own resolution (hires3d_base, default 320x200) */
     int bw = 320, bh = 200;
     if (hires3d_base) hires3d_base(&bw, &bh);
+    /* Three short menus (the user: "way too many options on the tabs"):
+         Video   Fullscreen, Window Size, Internal Resolution, the game's
+                 picture items (true widescreen...), crop Widescreen, and
+                 Advanced (filter, sharpening, FXAA, aspect, HD text, frame
+                 limit, FPS) - the set-once picture tuning in one place
+         Game    the game's own items (game_menu_build) + mouse sensitivity /
+                 invert - left out when the game has its own mouse settings
+                 (game_own_mouse_settings, e.g. Future Shock's Controls screen)
+         Help    Controls, About
+       Item ids and the ini keys are unchanged. */
+    extern int game_own_mouse_settings(void) __attribute__((weak));
+    extern int game_wide_window(void) __attribute__((weak));
+    HMENU adv = CreatePopupMenu(), caps = CreatePopupMenu();
     for (int s = 1; s <= 6; s++) {
         if (!scale_offered(s)) continue;
-        static const int ch[5] = {480, 720, 1080, 1440, 2160};
-        static const wchar_t *cn[5] = {L"480p", L"720p", L"1080p", L"1440p / 2K", L"4K"};
-        int best = 0;
-        for (int i = 1; i < 5; i++) if (abs(ch[i] - bh * s) < abs(ch[best] - bh * s)) best = i;
-        wchar_t t[96];
-        if (s == 1) swprintf(t, 96, L"1x  (%dx%d)  Native", bw, bh);
-        else swprintf(t, 96, L"%dx  (%dx%d)  %ls-class", s, bw * s, bh * s, cn[best]);
+        wchar_t t[64];
+        if (s == 1) swprintf(t, 64, L"1x  (original)");
+        else swprintf(t, 64, L"%dx  (%dx%d)", s, bw * s, bh * s);
         AppendMenuW(res, MF_STRING, ID_SCALE + s, t);
     }
-    AppendMenuW(res, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(res, MF_STRING | MF_GRAYED, 0, L"3D scenes are rendered at this size; videos use the upscale filter");
-    AppendMenuW(asp, MF_STRING, ID_ASPECT + 0, L"Keep aspect 4:3  (black bars if the window doesn't match)");
+    AppendMenuW(asp, MF_STRING, ID_ASPECT + 0, L"4:3");
     AppendMenuW(asp, MF_STRING, ID_ASPECT + 1, L"Stretch to window");
-    AppendMenuW(asp, MF_STRING, ID_ASPECT + 2, L"Integer scaling  (pixel-exact)");
-    AppendMenuW(filt, MF_STRING, ID_FILTER + 4, L"xBR  (smooth edges, sharp - best for this game)");
-    AppendMenuW(filt, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(filt, MF_STRING, ID_FILTER + 0, L"Nearest  (sharp pixels)");
-    AppendMenuW(filt, MF_STRING, ID_FILTER + 1, L"Bilinear  (smooth)");
-    AppendMenuW(filt, MF_STRING, ID_FILTER + 2, L"Bicubic  (sharp + smooth)");
-    AppendMenuW(filt, MF_STRING, ID_FILTER + 3, L"Sharp bilinear  (crisp pixels, even sizes)");
+    AppendMenuW(asp, MF_STRING, ID_ASPECT + 2, L"Integer scaling");
+    AppendMenuW(filt, MF_STRING, ID_FILTER + 4, L"xBR  (best)");
+    AppendMenuW(filt, MF_STRING, ID_FILTER + 0, L"Nearest");
+    AppendMenuW(filt, MF_STRING, ID_FILTER + 1, L"Bilinear");
+    AppendMenuW(filt, MF_STRING, ID_FILTER + 2, L"Bicubic");
+    AppendMenuW(filt, MF_STRING, ID_FILTER + 3, L"Sharp bilinear");
     AppendMenuW(sharp, MF_STRING, ID_SHARP + 0, L"Off");
     AppendMenuW(sharp, MF_STRING, ID_SHARP + 1, L"Low");
     AppendMenuW(sharp, MF_STRING, ID_SHARP + 2, L"Medium");
     AppendMenuW(sharp, MF_STRING, ID_SHARP + 3, L"High");
-    if (hires3d_frame) AppendMenuW(video, MF_POPUP, (UINT_PTR)res, L"&Internal Resolution");
-    AppendMenuW(video, MF_POPUP, (UINT_PTR)asp, L"&Aspect Ratio");
-    AppendMenuW(wide, MF_STRING, ID_WIDE + 0, L"Off  (the whole 4:3 picture)");
-    AppendMenuW(wide, MF_STRING, ID_WIDE + 1, L"Zoom to the picture  (removes black bars, never cuts or stretches)");
-    AppendMenuW(wide, MF_STRING, ID_WIDE + 2, L"Fill the screen  (cuts a little off the top and bottom, no stretching)");
-    AppendMenuW(wide, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(wide, MF_STRING | MF_GRAYED, 0, L"Needs Aspect Ratio: Keep aspect 4:3");
-    if (!game_widescreen_crop || game_widescreen_crop()) AppendMenuW(video, MF_POPUP, (UINT_PTR)wide, L"&Widescreen");
-    AppendMenuW(video, MF_POPUP, (UINT_PTR)filt, L"Upscale &Filter");
-    AppendMenuW(video, MF_STRING, ID_FXAA, L"Anti-aliasing (&FXAA)");
-    AppendMenuW(video, MF_POPUP, (UINT_PTR)sharp, L"&Sharpening (contrast adaptive)");
-    if (HAVE_HDTEXT) {
-        AppendMenuW(video, MF_SEPARATOR, 0, NULL);
-        AppendMenuW(video, MF_STRING, ID_HDTEXT, L"&HD text  (the game's text in a smooth font)");
+    AppendMenuW(wide, MF_STRING, ID_WIDE + 0, L"Off");
+    AppendMenuW(wide, MF_STRING, ID_WIDE + 1, L"Zoom to the picture");
+    AppendMenuW(wide, MF_STRING, ID_WIDE + 2, L"Fill the screen");
+    for (int i = 0; i < 7; i++) {
+        wchar_t t[32];
+        if (g_caps[i]) swprintf(t, 32, L"%d fps", g_caps[i]);
+        else swprintf(t, 32, L"Off");
+        AppendMenuW(caps, MF_STRING, ID_FPSCAP + i, t);
     }
+    /* window sizes: 16:9 for a game with true widescreen, else 4:3 */
+    if (game_wide_window) {
+        for (int k = 4; k <= 6; k++) { wchar_t t[32]; swprintf(t, 32, L"%d x %d", g_wide_w[k - 4], g_wide_w[k - 4] * 9 / 16); AppendMenuW(winm, MF_STRING, ID_WIN + k, t); }
+        AppendMenuW(winm, MF_STRING, ID_WIN + 2, L"1280 x 960  (4:3)");
+    } else
+        for (int k = 1; k <= 3; k++) { wchar_t t[32]; swprintf(t, 32, L"%d x %d", 640 * k, 480 * k); AppendMenuW(winm, MF_STRING, ID_WIN + k, t); }
+
+    AppendMenuW(video, MF_STRING, ID_FULLSCREEN, L"&Fullscreen\tAlt+Enter");
+    AppendMenuW(video, MF_POPUP, (UINT_PTR)winm, L"&Window Size");
+    AppendMenuW(video, MF_SEPARATOR, 0, NULL);
+    if (hires3d_frame) AppendMenuW(video, MF_POPUP, (UINT_PTR)res, L"&Internal Resolution");
     {   /* the game's own Video items (src/game: ids 2000+, game_menu_command/update) */
         extern void game_video_menu_build(void *video_menu) __attribute__((weak));
         if (game_video_menu_build) game_video_menu_build(video);
     }
-    for (int k = 1; k <= 3; k++) { wchar_t t[32]; swprintf(t, 32, L"%d x %d", 640 * k, 480 * k); AppendMenuW(winm, MF_STRING, ID_WIN + k, t); }
-    AppendMenuW(winm, MF_SEPARATOR, 0, NULL);   /* 16:9 - for a game's true widescreen */
-    for (int k = 4; k <= 6; k++) { wchar_t t[32]; swprintf(t, 32, L"%d x %d  (16:9)", g_wide_w[k - 4], g_wide_w[k - 4] * 9 / 16); AppendMenuW(winm, MF_STRING, ID_WIN + k, t); }
-    AppendMenuW(view, MF_POPUP, (UINT_PTR)winm, L"&Window Size");
-    AppendMenuW(view, MF_STRING, ID_FULLSCREEN, L"&Fullscreen\tAlt+Enter");
-    AppendMenuW(view, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(view, MF_STRING, ID_SHOWFPS, L"Show FPS in title");
-    {
-        HMENU caps = CreatePopupMenu();
-        for (int i = 0; i < 7; i++) {
-            wchar_t t[64];
-            if (g_caps[i]) swprintf(t, 64, L"%d fps%ls", g_caps[i], g_caps[i] == 30 ? L"  (default)" : L"");
-            else swprintf(t, 64, L"Off  (the game may run too fast)");
-            AppendMenuW(caps, MF_STRING, ID_FPSCAP + i, t);
-        }
-        AppendMenuW(view, MF_POPUP, (UINT_PTR)caps, L"Frame &limit  (game speed)");
-    }
-    for (int i = 0; i < 8; i++) {
-        wchar_t t[32];
-        swprintf(t, 32, L"%d%%%ls", g_sens[i], g_sens[i] == 100 ? L"  (default)" : L"");
-        AppendMenuW(sens, MF_STRING, ID_SENS + i, t);
-    }
+    if (!game_widescreen_crop || game_widescreen_crop()) AppendMenuW(video, MF_POPUP, (UINT_PTR)wide, L"Wide&screen");
+    AppendMenuW(adv, MF_POPUP, (UINT_PTR)filt, L"Upscale &Filter");
+    AppendMenuW(adv, MF_POPUP, (UINT_PTR)sharp, L"&Sharpening");
+    AppendMenuW(adv, MF_STRING, ID_FXAA, L"Anti-aliasing (FX&AA)");
+    AppendMenuW(adv, MF_POPUP, (UINT_PTR)asp, L"Aspect &Ratio");
+    if (HAVE_HDTEXT) AppendMenuW(adv, MF_STRING, ID_HDTEXT, L"&HD text");
+    AppendMenuW(adv, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(adv, MF_POPUP, (UINT_PTR)caps, L"Frame &limit");
+    AppendMenuW(adv, MF_STRING, ID_SHOWFPS, L"Show FPS");
+    AppendMenuW(video, MF_POPUP, (UINT_PTR)adv, L"&Advanced");
+
     game_menu_build(input);
-    AppendMenuW(input, MF_POPUP, (UINT_PTR)sens, L"Mouse &sensitivity");
-    AppendMenuW(input, MF_STRING, ID_INVERTY, L"&Invert mouse Y");
+    if (!game_own_mouse_settings || !game_own_mouse_settings()) {
+        for (int i = 0; i < 8; i++) {
+            wchar_t t[16];
+            swprintf(t, 16, L"%d%%", g_sens[i]);
+            AppendMenuW(sens, MF_STRING, ID_SENS + i, t);
+        }
+        AppendMenuW(input, MF_POPUP, (UINT_PTR)sens, L"Mouse &sensitivity");
+        AppendMenuW(input, MF_STRING, ID_INVERTY, L"&Invert mouse Y");
+    }
     AppendMenuW(help, MF_STRING, ID_CONTROLS, L"&Controls...");
     AppendMenuW(help, MF_STRING, ID_ABOUT, L"&About...");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)video, L"&Video");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)view, L"Vie&w");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)input, L"&Input");
+    if (GetMenuItemCount(input) > 0) AppendMenuW(bar, MF_POPUP, (UINT_PTR)input, L"&Game");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)help, L"&Help");
     return bar;
+}
+
+/* <ENV>MENUDUMP=1: the menu tree in the log (check menus in hidden runs) */
+static void menu_dump(HMENU m, int depth)
+{
+    int n = GetMenuItemCount(m);
+    for (int i = 0; i < n; i++) {
+        wchar_t w[128] = L"";
+        char s[256];
+        GetMenuStringW(m, (UINT)i, w, 128, MF_BYPOSITION);
+        WideCharToMultiByte(CP_UTF8, 0, w, -1, s, sizeof s, NULL, NULL);
+        HMENU sub = GetSubMenu(m, i);
+        rt_log("menu: %*s%s%s\n", depth * 2, "", s[0] ? s : "----", sub ? "  >" : "");
+        if (sub) menu_dump(sub, depth + 1);
+    }
 }
 
 /* fullscreen hides the menu bar, a window shows it */
@@ -1108,7 +1135,10 @@ void video_present(int force)
         {   /* Internal Resolution: the game's N x frame (15-bit) replaces the 1x picture */
             extern int hires_frame16(const u16 **pix, int *w, int *h) __attribute__((weak));
             const u16 *hp; int hw, hh;
-            if (d3d_ok && hires_frame16 && video_bpp == 15 && hires_frame16(&hp, &hw, &hh)) {
+            /* only in programs that draw N x frames (hires_program_ok): another one
+               (a movie player the game runs, DUKDOS in Alien Trilogy) has its own
+               1x frames - with the game's last N x frame shown its movies were black */
+            if (d3d_ok && hires_frame16 && video_bpp == 15 && hires_program_ok() && hires_frame16(&hp, &hw, &hh)) {
                 if (rgb_hi_n < hw * hh) { free(rgb_hi); rgb_hi = malloc((size_t)hw * hh * 4); rgb_hi_n = hw * hh; }
                 for (int i = 0; i < hw * hh; i++) {
                     u32 c = hp[i], r = (c >> 10) & 31, g = (c >> 5) & 31, b = c & 31;
@@ -1173,7 +1203,7 @@ void video_present(int force)
             d3d_present(wp, ww, wh, NULL, 0, 0, NULL, 0, 0);
             present_aspect = 0;
         } else
-        if (d3d_ok && hires3d_frame && hires3d_frame(&hp, &hm, &hw, &hh)) {   /* the layer covers the whole screen at N x */
+        if (d3d_ok && hires3d_frame && hires_program_ok() && hires3d_frame(&hp, &hm, &hw, &hh)) {   /* the layer covers the whole screen at N x */
             if (rgb_hi_n < hw * hh) { free(rgb_hi); rgb_hi = malloc((size_t)hw * hh * 4); rgb_hi_n = hw * hh; }
             for (int i = 0; i < hw * hh; i++) rgb_hi[i] = hm[i] ? pal32[hp[i]] : (pal32[hp[i]] & 0x00ffffffu);
             d3d_present(rgb, video_w, video_h, rgb_hi, hw, hh, chars, nchars, cgen);

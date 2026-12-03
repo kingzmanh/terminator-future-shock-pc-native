@@ -135,7 +135,11 @@ const char *game_about_text(void)
 
 /* game items in the Input menu (ids from 2000), e.g. switching the game's
    own control setting in its config file - see the Alien Odyssey port */
-void game_menu_build(void *input_menu) { (void)input_menu; }
+void tf_options_game_menu_build(void *game_menu);
+void game_menu_build(void *input_menu) { tf_options_game_menu_build(input_menu); }
+/* the game's own Controls screen has mouse sensitivity and Reverse vertical:
+   the runtime's duplicates stay out of the menu */
+int game_own_mouse_settings(void) { return 1; }
 void tf_options_update(void *menu);
 int tf_options_command(int id);
 void tf_options_menu_build(void *video_menu);
