@@ -2,7 +2,7 @@
  * read straight from the archive file (the game's STTNG.ZIP is 476 MB).
  * zip_extract() writes every wanted entry (name without its path) into a
  * folder. */
-#include "setup.h"
+#include "cdsrc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

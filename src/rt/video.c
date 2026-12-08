@@ -698,6 +698,16 @@ void video_init(void)
     SDL_SysWMinfo wi;
     SDL_VERSION(&wi.version);
     if (SDL_GetWindowWMInfo(win, &wi)) hwnd = wi.info.win.window;
+    if (hwnd && !FindResourceA(NULL, MAKEINTRESOURCEA(1), (LPCSTR)RT_GROUP_ICON)) {
+        /* the release exe carries no game art: the window takes the game's own
+           icon from the imported files (hd\SHOCK.ICO) */
+        char ip[700];
+        snprintf(ip, sizeof ip, "%s\\hd\\SHOCK.ICO", rt_root);
+        HICON big = (HICON)LoadImageA(NULL, ip, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE);
+        HICON small = (HICON)LoadImageA(NULL, ip, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
+        if (big) SendMessageA(hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
+        if (small) SendMessageA(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small);
+    }
     d3d_ok = hwnd && d3d_init();
     if (!d3d_ok) rt_fatal("Direct3D 9 is not available on this PC.");
     g_menu = build_menu();

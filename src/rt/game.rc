@@ -1,8 +1,10 @@
 #include <windows.h>
 #include "game.h"
+#ifdef HAVE_ICON
 1 ICON "game.ico"
+#endif
 
-/* version info (see installer/setup.rc: avoids Defender machine-learning false positives) */
+/* version info: avoids Defender machine-learning false positives */
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0

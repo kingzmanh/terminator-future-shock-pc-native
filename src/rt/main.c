@@ -676,6 +676,24 @@ int main(int argc, char **argv)
     }
     rt_logf = fopen(logp, "w");
     rt_log(GAME_TITLE " - PC native runtime\nroot: %s\n", rt_root);
+    if (getenv(ENV("HIDDEN"))) SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    {   /* your copy of the game -> game\ (src/game/import.c): the installer's step, or asked on the first start */
+        int game_import(const char *from, const char *patch), import_have_game(void), import_ask(void);
+        const char *from = NULL, *patch = NULL;
+        for (int i = 1; i + 1 < argc; i++) {
+            if (!strcmp(argv[i], "--import")) from = argv[++i];
+            else if (!strcmp(argv[i], "--patch")) patch = argv[++i];
+        }
+        if (from) {
+            int r = game_import(from, patch);
+            if (rt_logf) fclose(rt_logf);
+            return r;
+        }
+        if (!import_have_game()) {
+            rt_log("no game files in %s\n", rt_root);
+            if (getenv(ENV("HIDDEN")) || import_ask()) { if (rt_logf) fclose(rt_logf); return 1; }
+        }
+    }
     { extern void prof_start(void); prof_start(); }
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER) < 0) rt_fatal("SDL: %s", SDL_GetError());

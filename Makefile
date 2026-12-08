@@ -20,7 +20,7 @@ SDL_LIBS   := $(shell sdl2-config --static-libs | sed 's/-lSDL2main//;s/-mwindow
 
 CFLAGS_GEN := -std=gnu11 -O2 -g0 -fwrapv -fno-strict-aliasing -w -Isrc/rt
 CFLAGS_RT  := -DSDL_MAIN_HANDLED -std=gnu11 -O2 -g -Wall -Wno-unused-function -fwrapv -fno-strict-aliasing -Isrc/rt $(SDL_CFLAGS)
-LIBS       := -static $(SDL_LIBS) -ld3d9 -lwinmm -lgdi32 -lws2_32 -lm
+LIBS       := -static $(SDL_LIBS) -ld3d9 -lwinmm -lgdi32 -lws2_32 -lcomdlg32 -lm
 
 GEN_SRCS := $(wildcard src/gen/*/*.c)
 RT_SRCS  := $(wildcard src/rt/*.c) $(wildcard src/game/*.c)
@@ -37,7 +37,7 @@ $(B)/game.ico: $(ICON_SRC) tools/make_icon.py tools/lbm.py tools/fli.py
 	$(PY) tools/make_icon.py $< $@ $(ICON_BG)
 
 $(B)/game_res.o: src/rt/game.rc $(B)/game.ico
-	windres -I $(B) -I src/rt $< -o $@
+	windres -DHAVE_ICON -I $(B) -I src/rt $< -o $@
 
 $(B)/gen/%.o: src/gen/%.c src/rt/cpu.h
 	@mkdir -p $(dir $@)
@@ -60,27 +60,19 @@ clean:
 
 .PHONY: all gen clean
 
-# ---- release: game exe without the game's icon (setup puts it in from the
-# user's CD) and the setup program with that exe inside ----
-# file names can't hold ':' (titles like "Star Trek: ...")
-SETUP_NAME ?= $(subst :,,$(TITLE)) PC Setup.exe
-release: build/release/game.exe build/setup.exe
-	cp build/setup.exe "$(SETUP_NAME)"
+# ---- release: the Inno Setup installer (installer/tfshock.iss) around a
+# tfshock.exe with no game art in it; setup asks for the player's own CD (or
+# game folder) and the 1.30 update and runs `tfshock.exe --import` ----
+ISCC ?= /c/Users/Msi/AppData/Local/Programs/Inno Setup 6/ISCC.exe
+release: build/release/tfshock.exe
+	"$(ISCC)" -Q installer/tfshock.iss
 
-# the release exe keeps the game icon when the dev build has one (ICON_SRC);
-# without it the setup puts in the icon from the user's CD (game_icon_lbm)
-build/release/game.exe: $(OBJS) $(RES_OBJ)
+build/release/tfshock.exe: $(OBJS) $(B)/game_res_noicon.o
 	@mkdir -p build/release
 	$(CC) -mwindows -o $@ $^ $(LIBS)
 	strip $@
 
-SETUP_SRCS := $(wildcard installer/*.c)
-SETUP_LIBS := -lcomctl32 -lcomdlg32 -lole32 -luuid -lshell32 -ladvapi32
-
-$(B)/setup_res.o: installer/setup.rc installer/setup.manifest build/release/game.exe
-	windres -I installer -I src/rt $< -o $@
-
-build/setup.exe: $(SETUP_SRCS) installer/setup.h installer/install.h src/rt/game.h $(B)/setup_res.o
-	$(CC) -O2 -Wall -Wno-format-truncation -mwindows -static -Isrc/rt -o $@ $(SETUP_SRCS) $(B)/setup_res.o $(SETUP_LIBS)
+$(B)/game_res_noicon.o: src/rt/game.rc src/rt/game.h
+	windres -I src/rt $< -o $@
 
 .PHONY: release

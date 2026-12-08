@@ -6,8 +6,8 @@
 #include "rt.h"
 
 int opt_fullscreen = 1;      /* start in fullscreen (Alt+Enter toggles, remembered) */
-int opt_filter = 4;          /* upscale: 0 nearest, 1 bilinear, 2 bicubic, 3 sharp bilinear, 4 xBR */
-int opt_sharpen = 1;         /* contrast-adaptive sharpening: 0 off, 1 low, 2 medium, 3 high */
+int opt_filter = 1;          /* upscale: 0 nearest, 1 bilinear, 2 bicubic, 3 sharp bilinear, 4 xBR */
+int opt_sharpen = 3;         /* contrast-adaptive sharpening: 0 off, 1 low, 2 medium, 3 high */
 int opt_fxaa = 0;            /* FXAA on the game's picture before upscaling */
 int opt_aspect = 0;          /* 0 4:3, 1 stretch, 2 whole multiples of the game's pixels */
 int opt_vsync = 1;
@@ -28,10 +28,10 @@ static const char default_ini[] =
     "; 1 = start in fullscreen, 0 = in a window (Alt+Enter switches and is remembered)\r\n"
     "Fullscreen=1\r\n"
     "; How the game's own picture is brought up to your screen:\r\n"
-    "; Filter: 4 xBR (smooth edges, sharp), 0 nearest (blocky), 1 bilinear (soft), 2 bicubic (smooth), 3 sharp bilinear\r\n"
-    "Filter=4\r\n"
+    "; Filter: 1 bilinear (the plain picture), 0 nearest (blocky), 2 bicubic (smooth), 3 sharp bilinear, 4 xBR (smooth edges)\r\n"
+    "Filter=1\r\n"
     "; Sharpen: contrast-adaptive sharpening after upscaling, 0 off, 1 low, 2 medium, 3 high\r\n"
-    "Sharpen=1\r\n"
+    "Sharpen=3\r\n"
     "; FXAA: smooth jagged edges of the game's picture before upscaling, 0/1\r\n"
     "FXAA=0\r\n"
     "; Aspect: 0 4:3 like the original monitors, 1 stretch to the screen, 2 whole multiples (square pixels)\r\n"
@@ -93,8 +93,8 @@ void settings_load(const char *exe_dir)
         }
     }
     opt_fullscreen = ini_int("video", "Fullscreen", 1, 0, 1);
-    opt_filter = ini_int("video", "Filter", 4, 0, 4);
-    opt_sharpen = ini_int("video", "Sharpen", 1, 0, 3);
+    opt_filter = ini_int("video", "Filter", 1, 0, 4);
+    opt_sharpen = ini_int("video", "Sharpen", 3, 0, 3);
     opt_fxaa = ini_int("video", "FXAA", 0, 0, 1);
     opt_aspect = ini_int("video", "Aspect", 0, 0, 2);
     opt_vsync = ini_int("video", "VSync", 1, 0, 1);

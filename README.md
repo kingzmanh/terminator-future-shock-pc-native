@@ -1,60 +1,107 @@
-# The Terminator: Future Shock – PC Native
+# The Terminator: Future Shock — PC native
 
-A native Windows port of *The Terminator: Future Shock* (Bethesda Softworks, 1995).
-The game's own code (`SHOCK.EXE` v1.30, DOS/4GW) is converted from x86 machine code to C by a static
-recompiler and runs on a new runtime that replaces DOS, the DOS extender, the BIOS, the VGA card, the mouse
-driver and the HMI sound drivers with code written for today's PCs. It doesn't use DOSBox or any other emulator.
+The Terminator: Future Shock (Bethesda Softworks, 1995, DOS) running as a native Windows program.
+The game's own x86 code (`SHOCK.EXE` v1.30, DOS/4GW) is translated to C ahead of time by our recompiler and compiled into `tfshock.exe`; DOS, the DOS extender, the BIOS, the VGA card, the mouse driver and the HMI sound drivers are replaced by PC code written for today's Windows (`src/rt`). It doesn't use DOSBox or any other emulator.
+No game data is included: you supply your own copy of the CD.
 
-**This repository contains no game files and no game code.** You need your own copy of the game.
+| | |
+|---|---|
+| ![Title screen](docs/title.png) | ![True widescreen at 2x](docs/widescreen.png) |
+| ![Mission briefing](docs/briefing.png) | ![Firing in widescreen](docs/firing.png) |
 
-![Title screen](docs/title.png)
+Features: the original game at version 1.30; its 3D drawn again at 2x or 3x by the game's own renderer; true 16:9 widescreen (more to the sides, same view up and down); WASD and mouse look; the 2014 graphics patch's options and its damage-radius fix built in; the game's digital sound and its own MIDI music; upscale filters and sharpening; fullscreen.
 
-![True widescreen at 2x](docs/widescreen.png)
+## Install
 
-## What's new compared to the original
+Run `Terminator-Future-Shock-PC-Native-Setup.exe`. It asks for your own copy of the game:
 
-- **Real higher resolution** – Video > Internal Resolution: the 3D view is drawn again at 2x or 3x by the
-  game's own renderer, not just scaled up.
-- **True widescreen** – Video > Widescreen: the 3D view fills a 16:9 window and shows more to the sides
-  (same field of view up and down); the status panel is stretched across the full width. On by default.
-- **Modern controls** – WASD to move, mouse to look and aim (not inverted), left button fire, right button
-  throw, Space jump, Shift run, E activate, C crouch. The game's own Controls screen still changes them.
-  The mouse pointer is free in the menus, so the window's menu bar is easy to reach.
-- **The 2014 graphics patch, built in** – Game menu: draw distance, shading distance, start brightness, and
-  the damage-radius fix (enemies that have not noticed you yet can't be killed from across the map).
-- **Sound and music** – the game's digital sound through the PC's audio and its own MIDI music player on
-  Windows MIDI.
-- **Presentation** – upscale filters (xBR, bicubic, nearest, bilinear, sharp bilinear), contrast-adaptive
-  sharpening, FXAA, 4:3 / stretch / integer scaling, window sizes, Alt+Enter fullscreen.
+- the **CD image** (`.ccd`/`.img`, `.iso`, `.cue`/`.bin` or `.nrg`), or **SHOCK.EXE** on the disc in your drive, plus
+- Bethesda's official **1.30 update**, `TFS130.EXE` (or the `.zip` it came in). The CD is version 1.0 and the port is built on 1.30; setup applies the update itself, producing exactly the files Bethesda's DOS patch program writes.
 
-![Mission briefing](docs/briefing.png)
+A game folder that is already version 1.30 (pick its `SHOCK.EXE`) needs no update.
 
-![Firing in widescreen](docs/firing.png)
+Setup copies the CD into the game folder (about 60 MB, so the disc is never needed again) and lays out the full install the game's own installer makes.
 
-## Options
+Without the installer: start `tfshock.exe`; on first start it asks for the same files. `tfshock.exe --import FILE [--patch TFS130.EXE]` does the same step from the command line.
 
-Menu bar of the game window (or `tfshock_pc.ini` next to the exe):
+The installer is built with Inno Setup: `make release` (`ISCC installer\tfshock.iss`).
 
-- **Video** – Fullscreen, Window Size, Internal Resolution (1x–3x), Widescreen (on / HUD across the full
-  width), Advanced (upscale filter, sharpening, FXAA, aspect ratio, frame limit, FPS counter)
-- **Game** – Draw distance, Shading distance, Damage radius, Start brightness
-- **Help** – Controls, About
+## Play
 
-## Building and running
+| Key / mouse | Does |
+|---|---|
+| W A S D | Move and sidestep |
+| Mouse | Look and aim |
+| Left button | Fire |
+| Right button | Throw |
+| Space | Jump |
+| Shift | Run |
+| E | Activate |
+| C | Crouch |
+| F7 / F8 | Darker / brighter |
+| Alt+Enter | Fullscreen |
 
-Windows Python 3 with capstone + Pillow, MSYS2 MINGW64 (gcc, SDL2), Ghidra only to remake the function list.
+The game's own Controls screen still changes the keys. The mouse pointer is free in the menus, so the window's menu bar is easy to reach.
 
-1. Put `SHOCK.EXE` v1.30 in `gamedata/SHOCK.EXE` and a copy of the CD in `gamedata/cd/`.
-2. Make the play folders: `game/cd/` = the CD, `game/hd/` = the installed game folder (the CD's `SHOCK`
-   folder with the v1.30 update files).
+The menu bar of the game window has the PC options:
 
-```bash
-python dosport.py ghidra     # function list -> re/shock/functions.tsv (already in the repo)
-./build.sh gen               # recompile + build -> tfshock.exe
-./run_test.sh 30             # hidden test run (switches: TF_SHOT=ms, TF_KEYS=..., TF_TYPE=..., see the kit's KNOWLEDGE.md)
+| Menu | Options |
+|---|---|
+| Video | Fullscreen, Window Size, Internal Resolution (1x–3x), Widescreen (on / HUD across the full width), Advanced (upscale filter, sharpening, FXAA, aspect ratio, frame limit, FPS counter) |
+| Game | Draw distance, Shading distance, Damage radius, Start brightness (the 2014 graphics patch's options) |
+| Help | Controls, About |
+
+Settings are kept in `tfshock_pc.ini` next to the exe. Uninstalling leaves the `game` folder (your copied CD, the game's files and your saved games); delete it by hand if you no longer want it.
+`tfshock.log` records what the runtime did.
+
+## Build
+
+Needs an MSYS2 MINGW64 shell, Windows Python 3 with capstone and Pillow, and your copy of the game. Ghidra is only needed to remake the function list.
+
+```
+pacman -S --needed make mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2
+tfshock.exe --import <CD image> --patch TFS130.EXE   # or copy by hand: game/hd = the installed game, game/cd = the CD
+cp game/hd/SHOCK.EXE gamedata/SHOCK.EXE              # the v1.30 program the recompiler reads
+python dosport.py ghidra   # function list -> re/shock/functions.tsv (already in the repository)
+./build.sh gen             # recompile + build -> tfshock.exe
+make release               # installer/Output/Terminator-Future-Shock-PC-Native-Setup.exe
 ```
 
-The exe gets the game's own icon from `game/hd/SHOCK.ICO` when it is there.
+The generated C in `src/gen/` is made from the game's program, so it is not in this repository.
 
-Made with the Dos tools kit (from the Aliens: A Comic Book Adventure, Alien Odyssey, Alien Trilogy and
-Star Trek: The Next Generation – A Final Unity ports).
+## How it is put together
+
+| Part | What it is |
+|---|---|
+| `dosport.py`, `tools/recomp.py`, `tools/x86an.py` | the Dos tools kit's x86 to C recompiler and code analysis |
+| `re/shock/functions.tsv` | Ghidra's function list of `SHOCK.EXE`, where the recompiler starts |
+| `tools/native_shock.txt`, `tools/subst_shock.txt`, `tools/jit_shock.txt` | game functions replaced or wrapped by native C, run-time values, the game's run-time code templates |
+| `src/rt/main.c`, `le.c`, `dpmi.c`, `dos.c`, `bios.c`, `irq.c` | the runtime: loads the game's LE program, DOS/4GW, DOS, BIOS, timer and keyboard |
+| `src/rt/video.c` | the VGA picture on Direct3D 9: upscale filters, sharpening, FXAA, the menu bar |
+| `src/rt/native_sound.c` | the HMI SOS sound calls mixed through SDL2; the game's MIDI player on Windows MIDI |
+| `src/game/hires.c` | 2x/3x rendering and true widescreen |
+| `src/game/options.c`, `game.c`, `tfshock.c` | the 2014 graphics patch's options, controls, menus, the game's own natives |
+| `src/game/import.c`, `rtpatch.c`, `src/rt/cdsrc.c` | your CD (image, drive or folder) to the game folder, and the official 1.30 update applied without DOS |
+| `installer/tfshock.iss` | the Windows installer |
+
+- 2x/3x: the game's own span renderer draws the 3D view again into a larger screen block; the HUD and menus stay the game's own 320x200 picture.
+- Widescreen: the view is made wider with the same focal length, so the middle of the picture is exactly the 4:3 one. A view row is limited to 1023 pixels by the engine's fixed-point span builder, so 16:9 is drawn at 2x.
+- The 1.30 update (`TFS130.EXE`, an .RTPatch 3.10 patch) is read by `rtpatch.c`: its compressed streams and the copy/insert commands in them rebuild the 18 changed files, checked against the official result.
+
+## Testing
+
+Everything here runs with no window on screen and no sound.
+
+```
+./run_test.sh 30                                   # hidden, muted 30 s run; tfshock.log
+./run_ingame.sh 50                                 # menu -> new game -> briefing -> mission 1
+TF_SHOT=45000 ./run_ingame.sh 50                   # screenshot to shots/
+tfshock.exe --import FILE --patch TFS130.EXE       # the installer's step: builds game\ from your CD
+```
+
+Other switches: `TF_KEYS=ms:scancode:hold;...`, `TF_CLICK=x,y,ms;...`, `TF_MOUSE=ms:dx:dy;...`, `TF_TYPE=ms:text`, `TF_HRSHOT=ms` (the N x picture), `TF_WINSIZE=WxH`, `TF_INI=file` (see the Dos tools kit's KNOWLEDGE.md).
+
+## Credits
+
+The Terminator: Future Shock © 1995 Bethesda Softworks. This repository contains none of the game's code or data.
+Sound output, audio mixing and timers use SDL2.
