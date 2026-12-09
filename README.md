@@ -2,7 +2,7 @@
 
 The Terminator: Future Shock (Bethesda Softworks, 1995, DOS) running as a native Windows program.
 The game's own x86 code (`SHOCK.EXE` v1.30, DOS/4GW) is translated to C ahead of time by our recompiler and compiled into `tfshock.exe`; DOS, the DOS extender, the BIOS, the VGA card, the mouse driver and the HMI sound drivers are replaced by PC code written for today's Windows (`src/rt`). It doesn't use DOSBox or any other emulator.
-No game data is included: you supply your own copy of the CD.
+You supply your own copy of the CD; the installer includes Bethesda's official 1.30 update.
 
 | | |
 |---|---|
@@ -13,18 +13,15 @@ Features: the original game at version 1.30; its 3D drawn again at 2x or 3x by t
 
 ## Install
 
-Run `Terminator-Future-Shock-PC-Native-Setup.exe`. It asks for your own copy of the game:
+Run `Terminator-Future-Shock-PC-Native-Setup.exe` and pick your own copy of the game: the **CD image** (`.ccd`/`.img`, `.iso`, `.cue`/`.bin` or `.nrg`), **SHOCK.EXE** on the disc in your drive, or `SHOCK.EXE` in a game folder.
 
-- the **CD image** (`.ccd`/`.img`, `.iso`, `.cue`/`.bin` or `.nrg`), or **SHOCK.EXE** on the disc in your drive, plus
-- Bethesda's official **1.30 update**, `TFS130.EXE` (or the `.zip` it came in). The CD is version 1.0 and the port is built on 1.30; setup applies the update itself, producing exactly the files Bethesda's DOS patch program writes.
-
-A game folder that is already version 1.30 (pick its `SHOCK.EXE`) needs no update.
+The CD is version 1.0 and the port is built on 1.30. Setup includes Bethesda's official 1.30 update (`TFS130.EXE`) and applies it itself, producing exactly the files Bethesda's DOS patch program writes. A game folder that is already version 1.30 is copied as it is.
 
 Setup copies the CD into the game folder (about 60 MB, so the disc is never needed again) and lays out the full install the game's own installer makes.
 
-Without the installer: start `tfshock.exe`; on first start it asks for the same files. `tfshock.exe --import FILE [--patch TFS130.EXE]` does the same step from the command line.
+Without the installer: start `tfshock.exe`; on first start it asks for your copy and then for `TFS130.EXE` (or the `.zip` it came in). `tfshock.exe --import FILE [--patch TFS130.EXE]` does the same step from the command line.
 
-The installer is built with Inno Setup: `make release` (`ISCC installer\tfshock.iss`).
+The installer is built with Inno Setup: put `TFS130.EXE` in `gamedata\`, then `make release` (`ISCC installer\tfshock.iss`).
 
 ## Play
 
@@ -64,6 +61,7 @@ tfshock.exe --import <CD image> --patch TFS130.EXE   # or copy by hand: game/hd 
 cp game/hd/SHOCK.EXE gamedata/SHOCK.EXE              # the v1.30 program the recompiler reads
 python dosport.py ghidra   # function list -> re/shock/functions.tsv (already in the repository)
 ./build.sh gen             # recompile + build -> tfshock.exe
+cp TFS130.EXE gamedata/                              # the official 1.30 update, bundled in the installer
 make release               # installer/Output/Terminator-Future-Shock-PC-Native-Setup.exe
 ```
 
@@ -103,5 +101,5 @@ Other switches: `TF_KEYS=ms:scancode:hold;...`, `TF_CLICK=x,y,ms;...`, `TF_MOUSE
 
 ## Credits
 
-The Terminator: Future Shock © 1995 Bethesda Softworks. This repository contains none of the game's code or data.
+The Terminator: Future Shock and its 1.30 update © 1995–1996 Bethesda Softworks. This repository contains none of the game's code or data.
 Sound output, audio mixing and timers use SDL2.

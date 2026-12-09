@@ -1,11 +1,10 @@
 ; The Terminator: Future Shock - PC native: installer
 ; Build: make release   (ISCC installer\tfshock.iss -> installer\Output\Terminator-Future-Shock-PC-Native-Setup.exe)
-; The player supplies their own copy of the game: the CD image (.ccd/.img, .iso, .cue/.bin, .nrg) or a
-; drive/folder with the disc, plus Bethesda's 1.30 update (TFS130.EXE or the zip it came in) - or a game
-; folder that is already version 1.30 (its SHOCK.EXE).  Setup has the game build its folder from that
-; (tfshock.exe --import, src/game/import.c; the 1.30 update is applied by src/game/rtpatch.c).
-; No game data is in the installer.
-; Silent install: Terminator-Future-Shock-PC-Native-Setup.exe /VERYSILENT /GAMECOPY="C:\path\terminator.ccd" /UPDATE="C:\path\TFS130.EXE"
+; Needs Bethesda's official 1.30 update at gamedata\TFS130.EXE (not in the repository; 499,545 bytes, CRC32 e3e79b22).
+; The player supplies their own copy of the game: the CD image (.ccd/.img, .iso, .cue/.bin, .nrg), SHOCK.EXE
+; on the disc, or SHOCK.EXE of a game folder that is already version 1.30.  Setup has the game build its folder
+; from that (tfshock.exe --import, src/game/import.c) and applies the bundled 1.30 update (src/game/rtpatch.c).
+; Silent install: Terminator-Future-Shock-PC-Native-Setup.exe /VERYSILENT /GAMECOPY="C:\path\terminator.ccd"
 
 #define AppName "The Terminator: Future Shock - PC native"
 #define AppVersion "1.0"
@@ -34,6 +33,7 @@ Name: desktopicon; Description: "Create a desktop shortcut"; GroupDescription: "
 [Files]
 Source: "..\build\release\tfshock.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\gamedata\TFS130.EXE"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 Name: "{group}\The Terminator - Future Shock"; Filename: "{app}\tfshock.exe"; IconFilename: "{app}\game\hd\SHOCK.ICO"
@@ -54,25 +54,12 @@ Type: filesandordirs; Name: "{app}\shots"
 var
   CopyPage: TInputFileWizardPage;
 
-function IsGameExe(const F: String): Boolean;
-begin
-  Result := CompareText(ExtractFileName(F), 'SHOCK.EXE') = 0;
-end;
-
-{ a SHOCK.EXE that is already version 1.30 needs no update }
-function IsV130(const F: String): Boolean;
-var
-  Size: Integer;
-begin
-  Result := IsGameExe(F) and FileSize(F, Size) and (Size = 1579672);
-end;
-
 function InitializeSetup: Boolean;
 begin
   Result := True;
   { a silent install must be told where the game is, or it stops here }
   if WizardSilent and not FileExists(ExpandConstant('{param:GAMECOPY|}')) then begin
-    Log('Silent install needs /GAMECOPY= (the CD image, or SHOCK.EXE of a 1.30 game folder) and /UPDATE= (TFS130.EXE) for the CD.');
+    Log('Silent install needs /GAMECOPY= (the CD image, or SHOCK.EXE on the disc or in a game folder).');
     Result := False;
   end;
 end;
@@ -82,29 +69,18 @@ begin
   CopyPage := CreateInputFilePage(wpSelectDir,
     'Your copy of the game',
     'The game runs from your own Terminator: Future Shock CD.',
-    'Pick the CD image (.ccd, .img, .iso, .cue, .bin or .nrg) or SHOCK.EXE on the disc.' + #13#10 +
-    'The CD is version 1.0: also pick Bethesda''s official 1.30 update (TFS130.EXE, or the .zip it came in); ' +
-    'setup applies it. A game folder that is already 1.30 (its SHOCK.EXE) needs no update.' + #13#10 +
-    'Everything is copied into the game folder, so the CD is never needed again.');
+    'Pick the CD image (.ccd, .img, .iso, .cue, .bin or .nrg), or SHOCK.EXE on the disc or in a game folder.' + #13#10 +
+    'Setup copies it into the game folder (so the CD is never needed again) and updates it to version 1.30.');
   CopyPage.Add('CD image or SHOCK.EXE:', 'Terminator: Future Shock (*.ccd;*.img;*.iso;*.cue;*.bin;*.nrg;SHOCK.EXE)|*.ccd;*.img;*.iso;*.cue;*.bin;*.nrg;SHOCK.EXE|All files|*.*', '.ccd');
-  CopyPage.Add('The 1.30 update (TFS130.EXE or its .zip):', 'The 1.30 update (TFS130.EXE;*.zip)|TFS130.EXE;*.zip|All files|*.*', '.exe');
   CopyPage.Values[0] := ExpandConstant('{param:GAMECOPY|}');
-  CopyPage.Values[1] := ExpandConstant('{param:UPDATE|}');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if CurPageID = CopyPage.ID then begin
-    Log('Game copy: [' + CopyPage.Values[0] + '] update: [' + CopyPage.Values[1] + ']');
-    if not FileExists(CopyPage.Values[0]) then begin
-      MsgBox('Please pick your Terminator: Future Shock CD image, or SHOCK.EXE on the disc or in a game folder.', mbError, MB_OK);
-      Result := False;
-    end else if not IsV130(CopyPage.Values[0]) and not FileExists(CopyPage.Values[1]) then begin
-      MsgBox('The CD is version 1.0, and this port is built on version 1.30.' + #13#10 +
-             'Please also pick Bethesda''s 1.30 update: TFS130.EXE, or the .zip it came in.', mbError, MB_OK);
-      Result := False;
-    end;
+  if (CurPageID = CopyPage.ID) and not FileExists(CopyPage.Values[0]) then begin
+    MsgBox('Please pick your Terminator: Future Shock CD image, or SHOCK.EXE on the disc or in a game folder.', mbError, MB_OK);
+    Result := False;
   end;
 end;
 
@@ -113,9 +89,7 @@ begin
   case Code of
     2: Result := 'That file could not be read as a CD image or folder.';
     3: Result := 'That is not the Terminator: Future Shock CD.';
-    7: Result := 'The CD is version 1.0 and needs the 1.30 update (TFS130.EXE).';
-    8: Result := 'The update file is not the official 1.30 update (TFS130.EXE, 3/29/96).';
-    9: Result := 'The 1.30 update could not be applied to these files.';
+    8, 9: Result := 'The 1.30 update could not be applied to these files.';
     10: Result := 'That game folder is not version 1.0 or 1.30.';
   else
     Result := 'The game could not be copied (error ' + IntToStr(Code) + ').';
@@ -125,14 +99,14 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
-  App, Args: String;
+  App: String;
 begin
   if CurStep = ssPostInstall then begin
     App := ExpandConstant('{app}');
-    WizardForm.StatusLabel.Caption := 'Copying the game from your CD and applying the 1.30 update...';
-    Args := '--import "' + CopyPage.Values[0] + '"';
-    if CopyPage.Values[1] <> '' then Args := Args + ' --patch "' + CopyPage.Values[1] + '"';
-    if not Exec(App + '\tfshock.exe', Args, App, SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log('Game copy: [' + CopyPage.Values[0] + ']');
+    WizardForm.StatusLabel.Caption := 'Copying the game from your CD and updating it to 1.30...';
+    if not Exec(App + '\tfshock.exe', '--import "' + CopyPage.Values[0] + '" --patch "' + ExpandConstant('{tmp}\TFS130.EXE') + '"',
+                App, SW_HIDE, ewWaitUntilTerminated, Code) then
       Code := -1;
     if Code <> 0 then
       SuppressibleMsgBox(ImportError(Code) + #13#10 + '(details in tfshock.log)' + #13#10 +
