@@ -74,7 +74,18 @@ const char *game_default_ini(void)
            "; limited to 1023 pixels, so 16:9 renders at 2x; on by default), 0 = the original 4:3 picture\r\n"
            "WideView=1\r\n"
            "; WideHud: with widescreen, 1 = the HUD panel stretched to the full width, 0 = the 4:3 panel centred\r\n"
-           "WideHud=1\r\n";
+           "WideHud=1\r\n"
+           "\r\n[controller]\r\n"
+           "; Any controller Windows knows (Xbox, PlayStation, ...).  LookSpeed in percent; dead zones in percent of the way\r\n"
+           "Enabled=1\r\n"
+           "LookSpeed=100\r\n"
+           "InvertLook=0\r\n"
+           "DeadZoneMove=16\r\n"
+           "DeadZoneLook=12\r\n"
+           "\r\n[input]\r\n"
+           "; MouseSensitivity in percent.  VerticalLook: up/down against left/right, 100 = the same way on the screen\r\n"
+           "MouseSensitivity=100\r\n"
+           "VerticalLook=100\r\n";
 }
 
 #define ID_DR    2000   /* +0..2 */
@@ -83,6 +94,14 @@ const char *game_default_ini(void)
 #define ID_BR    2030   /* +0..2 */
 #define ID_WIDE  2040
 #define ID_WHUD  2041
+#define ID_PAD   2050   /* controller on */
+#define ID_PADIV 2051   /* its look up/down inverted */
+#define ID_PADSP 2052   /* +0..6 look speed */
+#define ID_MOUSP 2060   /* +0..6 mouse speed */
+static const int speeds[7] = { 50, 75, 100, 125, 150, 200, 300 };
+extern int pad_opt_on, pad_opt_speed, pad_opt_invert;   /* pad.c */
+extern void pad_options_load(void);
+extern int opt_mouse_sens;                              /* settings.c */
 
 /* Video menu: Widescreen > On / HUD across the full width */
 void tf_options_menu_build(void *video_menu)
@@ -116,6 +135,19 @@ void tf_options_game_menu_build(void *game_menu)
     AppendMenuW(g, MF_POPUP, (UINT_PTR)sv, L"&Shading distance");
     AppendMenuW(g, MF_POPUP, (UINT_PTR)dr, L"&Damage radius");
     AppendMenuW(g, MF_POPUP, (UINT_PTR)br, L"Start &brightness");
+    HMENU c = CreatePopupMenu(), cs = CreatePopupMenu(), ms = CreatePopupMenu();
+    for (int i = 0; i < 7; i++) {
+        wchar_t t[16];
+        wsprintfW(t, L"%d%%", speeds[i]);
+        AppendMenuW(cs, MF_STRING, ID_PADSP + i, t);
+        AppendMenuW(ms, MF_STRING, ID_MOUSP + i, t);
+    }
+    AppendMenuW(c, MF_STRING, ID_PAD, L"&On");
+    AppendMenuW(c, MF_POPUP, (UINT_PTR)cs, L"&Look speed");
+    AppendMenuW(c, MF_STRING, ID_PADIV, L"&Invert up / down");
+    AppendMenuW(g, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)c, L"&Controller");
+    AppendMenuW(g, MF_POPUP, (UINT_PTR)ms, L"&Mouse speed");
 }
 
 void tf_options_update(void *menu)
@@ -128,6 +160,13 @@ void tf_options_update(void *menu)
     CheckMenuRadioItem(m, ID_BR, ID_BR + 2, ID_BR + o_br, MF_BYCOMMAND);
     CheckMenuItem(m, ID_WIDE, MF_BYCOMMAND | (settings_int("game", "WideView", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(m, ID_WHUD, MF_BYCOMMAND | (settings_int("game", "WideHud", 1, 0, 1) ? MF_CHECKED : MF_UNCHECKED));
+    if (pad_opt_on < 0) pad_options_load();
+    CheckMenuItem(m, ID_PAD, MF_BYCOMMAND | (pad_opt_on ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(m, ID_PADIV, MF_BYCOMMAND | (pad_opt_invert ? MF_CHECKED : MF_UNCHECKED));
+    for (int i = 0; i < 7; i++) {
+        CheckMenuItem(m, ID_PADSP + i, MF_BYCOMMAND | (speeds[i] == pad_opt_speed ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(m, ID_MOUSP + i, MF_BYCOMMAND | (speeds[i] == opt_mouse_sens ? MF_CHECKED : MF_UNCHECKED));
+    }
 }
 
 /* the window opens 16:9 while widescreen is on (src/rt/video.c) */
@@ -149,6 +188,10 @@ int tf_options_command(int id)
         settings_set_int("game", "WideView", on);
         if (on) video_make_window_wide();
     }
+    else if (id == ID_PAD) settings_set_int("controller", "Enabled", pad_opt_on = !pad_opt_on);
+    else if (id == ID_PADIV) settings_set_int("controller", "InvertLook", pad_opt_invert = !pad_opt_invert);
+    else if (id >= ID_PADSP && id < ID_PADSP + 7) settings_set_int("controller", "LookSpeed", pad_opt_speed = speeds[id - ID_PADSP]);
+    else if (id >= ID_MOUSP && id < ID_MOUSP + 7) settings_set_int("input", "MouseSensitivity", opt_mouse_sens = speeds[id - ID_MOUSP]);
     else if (id == ID_WHUD) settings_set_int("game", "WideHud", !settings_int("game", "WideHud", 1, 0, 1));
     else return 0;
     compute();

@@ -96,11 +96,39 @@ void game_on_close(void)
     FindClose(h);
 }
 
+/* INSTALL.DAT: the game's CD check takes the drive from "sourcepath=" and wants a letter
+   there, a folder that exists and a drive without free space; the movies are played from
+   that path too.  The import writes "." (no drive).  The CD is at game\cd = D:, the game's
+   folder on it is D:\SHOCK: that goes in when the CD is there and the line still says ".". */
+static void write_install_dat(void)
+{
+    char path[600], cd[600], b[512];
+    snprintf(path, sizeof path, "%s\\hd\\INSTALL.DAT", rt_root);
+    snprintf(cd, sizeof cd, "%s\\cd\\SHOCK", rt_root);
+    if (GetFileAttributesA(cd) == INVALID_FILE_ATTRIBUTES) return;
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    size_t n = fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    if (n == sizeof b - 1) return;      /* not the short file the import or the installer writes */
+    b[n] = 0;
+    char *p = strstr(b, "sourcepath=.");
+    if (!p || (p[12] != '\r' && p[12] != '\n' && p[12])) return;
+    f = fopen(path, "wb");
+    if (!f) { rt_log("game: cannot write %s\n", path); return; }
+    fwrite(b, 1, (size_t)(p - b), f);
+    fputs("sourcepath=D:\\SHOCK", f);
+    fputs(p + 12, f);
+    fclose(f);
+    rt_log("game: INSTALL.DAT: the CD is D:\\SHOCK\n");
+}
+
 void game_main(int state)
 {
     (void)state;   /* --state <hex>: free for the launcher (Alien Odyssey: which program/save to start with) */
     write_hmiset();
     write_controls();
+    write_install_dat();
     rt_run_program(GAME_FIRST_PROGRAM, "");
 }
 
@@ -121,8 +149,18 @@ void game_program_start(const char *name)
 
 const char *game_controls_text(void)
 {
-    return "The game's own controls, as on DOS.\n\n"
-           "PC: Alt+Enter switches fullscreen; in a window the menu bar has the video options.";
+    return "Keyboard and mouse (the game's own Controls screen changes them):\n"
+           "W A S D  walk     Mouse  look     Left / right button  fire / throw\n"
+           "Space  jump     Shift  run     C  crouch     E  activate     Tab  map\n"
+           "1 - 7  weapons     ' ;  next / previous weapon     F1 - F5  grenades\n\n"
+           "Controller:\n"
+           "Left stick  walk, as fast as it is pushed     Right stick  look\n"
+           "RT fire     LT throw     A jump     B crouch     X activate\n"
+           "Y or RB / LB  next / previous weapon     Pad left / right  grenade type\n"
+           "Pad up  crosshair     Pad down or right stick click  look ahead\n"
+           "Left stick click  stay crouched     Back  map     Start  game menu\n"
+           "In the menus: sticks move the pointer, A clicks, B goes back, X is Enter.\n\n"
+           "PC: Alt+Enter switches fullscreen; in a window the menu bar has the options.";
 }
 
 const char *game_about_text(void)
