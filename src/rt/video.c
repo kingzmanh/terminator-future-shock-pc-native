@@ -686,6 +686,27 @@ static void d3d_present(const u32 *pix, int w, int h, const u32 *ov, int ow, int
 }
 
 /* ---------------- window / modes ---------------- */
+/* Menu commands (WM_COMMAND) straight from the window: SDL hands them on as
+   SDL_SYSWMEVENT, but sdl2-compat (SDL 2 on top of SDL 3, what MSYS2 ships now)
+   does not.  Queued here, done by input_pump. */
+static WNDPROC sdl_proc;
+static int menu_q[8], menu_n;
+static LRESULT CALLBACK menu_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_COMMAND && HIWORD(w) == 0 && !l) {
+        if (menu_n < 8) menu_q[menu_n++] = LOWORD(w);
+        return 0;
+    }
+    return CallWindowProcW(sdl_proc, h, m, w, l);
+}
+int video_menu_next(void)
+{
+    if (!menu_n) return 0;
+    int id = menu_q[0];
+    memmove(menu_q, menu_q + 1, sizeof menu_q[0] * (size_t)--menu_n);
+    return id;
+}
+
 void video_init(void)
 {
     if (!VirtualAlloc(MEM + VRAM_GUEST, VRAM_SIZE, MEM_COMMIT, PAGE_READWRITE)) rt_fatal("cannot commit video memory");
@@ -732,7 +753,7 @@ void video_init(void)
         e = getenv(ENV("WINPOS"));
         if (e && sscanf(e, "%d,%d", &wx, &wy) == 2) SDL_SetWindowPosition(win, wx, wy);
     }
-    SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);   /* menu commands arrive as WM_COMMAND */
+    sdl_proc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)menu_proc);   /* menu commands */
     for (int i = 0; i < 256; i++) video_set_pal(i, i >> 2, i >> 2, i >> 2);
     SDL_ShowCursor(SDL_DISABLE);   /* the game draws its own pointer */
 }

@@ -199,6 +199,11 @@ void input_pump(void)
         int ms, dx, dy;
         if (p && *p && sscanf(p, "%d:%d:%d", &ms, &dx, &dy) == 3 && now >= (u64)ms) { mouse_motion(dx, dy); idx++; rt_log("test: mouse %d,%d\n", dx, dy); }
     }
+    {
+        extern int video_menu_next(void);
+        extern void video_menu_command(int id);
+        for (int id; (id = video_menu_next()) != 0; ) video_menu_command(id);
+    }
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT: {
@@ -246,12 +251,6 @@ void input_pump(void)
             mouse_motion(ev.motion.xrel, ev.motion.yrel);
             break;
         }
-        case SDL_SYSWMEVENT:
-            if (ev.syswm.msg && ev.syswm.msg->msg.win.msg == WM_COMMAND && HIWORD(ev.syswm.msg->msg.win.wParam) == 0) {
-                extern void video_menu_command(int id);
-                video_menu_command(LOWORD(ev.syswm.msg->msg.win.wParam));
-            }
-            break;
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
             int b = ev.button.button == SDL_BUTTON_LEFT ? 1 : ev.button.button == SDL_BUTTON_RIGHT ? 2 : ev.button.button == SDL_BUTTON_MIDDLE ? 4 : 0;
             if (ev.type == SDL_MOUSEBUTTONDOWN) { mouse_buttons |= b; mouse_press_time(b); } else mouse_buttons &= ~b;
