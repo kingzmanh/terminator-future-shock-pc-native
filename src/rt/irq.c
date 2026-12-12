@@ -86,7 +86,20 @@ static const struct { SDL_Scancode s; u8 sc; char lo, hi; } keymap[] = {
 
 extern void mouse_motion(int dx, int dy);
 
-int mouse_buttons_reported(void) { return mouse_buttons; }
+extern int pad_buttons(void) __attribute__((weak));   /* src/game/pad.c: a game with controller support */
+extern void pad_poll(void) __attribute__((weak));
+int mouse_buttons_reported(void) { return mouse_buttons | (pad_buttons ? pad_buttons() : 0); }
+
+/* a key press from somewhere else than the keyboard (controller) */
+void input_key(u8 sc, int down)
+{
+    kbd_push_scancode(down ? sc : (u8)(sc | 0x80));
+    if (down)
+        for (size_t i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
+            if (keymap[i].sc == sc) { bios_key_put((u16)(sc << 8 | (u8)keymap[i].lo)); break; }
+    rt_irq_pending = 1;
+}
+
 static void mouse_press_time(int b) { (void)b; }
 static int quit_requested;
 
@@ -199,6 +212,7 @@ void input_pump(void)
         int ms, dx, dy;
         if (p && *p && sscanf(p, "%d:%d:%d", &ms, &dx, &dy) == 3 && now >= (u64)ms) { mouse_motion(dx, dy); idx++; rt_log("test: mouse %d,%d\n", dx, dy); }
     }
+    if (pad_poll) pad_poll();
     {
         extern int video_menu_next(void);
         extern void video_menu_command(int id);

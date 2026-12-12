@@ -38,6 +38,10 @@ The installer is built with Inno Setup: put `TFS130.EXE` in `gamedata\`, then `m
 | F7 / F8 | Darker / brighter |
 | Alt+Enter | Fullscreen |
 
+Controller (any SDL knows: Xbox, PlayStation, ...): left stick walks as fast as it is pushed, right stick looks, RT fire, LT throw, A jump, B crouch (left stick click: stay crouched), X activate, Y or RB / LB next / previous weapon, pad left / right grenade type, pad up crosshair, pad down look ahead, Back map, Start game menu. In the menus the sticks move the pointer, A clicks, B goes back, X is Enter.
+
+Mouse and stick turn the view the same way on the screen up/down as left/right (`src/game/look.c`); `VerticalLook` in the ini changes that.
+
 The game's own Controls screen still changes the keys. The mouse pointer is free in the menus, so the window's menu bar is easy to reach.
 
 The menu bar of the game window has the PC options:

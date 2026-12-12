@@ -21,3 +21,10 @@
 50409c N_hr_pick wrap
 478ed2 N_tf_mouse_poll wrap
 44d49b N_hr_stars wrap
+# looking and walking (src/game/look.c)
+43ae00 N_tf_look_foot wrap
+43c5ff N_tf_look_gun wrap
+43cf00 N_tf_look_fly wrap
+433585 N_tf_walk wrap
+43c1ec N_tf_car wrap
+459b00 N_tf_map wrap

@@ -187,6 +187,9 @@ void mouse_motion(int dx, int dy)
 {
     extern int opt_mouse_sens, opt_mouse_invert;
     static int fx, fy;   /* fractions, in 1/100 counts */
+    /* a game with its own look code takes the raw counts (Future Shock: src/game/look.c) */
+    extern void game_mouse_raw(int dx, int dy) __attribute__((weak));
+    if (game_mouse_raw) game_mouse_raw(dx, dy);
     fx += dx * opt_mouse_sens;
     fy += (opt_mouse_invert ? -dy : dy) * opt_mouse_sens;
     mick_x += fx / 400; fx %= 400;

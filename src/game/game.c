@@ -149,8 +149,18 @@ void game_program_start(const char *name)
 
 const char *game_controls_text(void)
 {
-    return "The game's own controls, as on DOS.\n\n"
-           "PC: Alt+Enter switches fullscreen; in a window the menu bar has the video options.";
+    return "Keyboard and mouse (the game's own Controls screen changes them):\n"
+           "W A S D  walk     Mouse  look     Left / right button  fire / throw\n"
+           "Space  jump     Shift  run     C  crouch     E  activate     Tab  map\n"
+           "1 - 7  weapons     ' ;  next / previous weapon     F1 - F5  grenades\n\n"
+           "Controller:\n"
+           "Left stick  walk, as fast as it is pushed     Right stick  look\n"
+           "RT fire     LT throw     A jump     B crouch     X activate\n"
+           "Y or RB / LB  next / previous weapon     Pad left / right  grenade type\n"
+           "Pad up  crosshair     Pad down or right stick click  look ahead\n"
+           "Left stick click  stay crouched     Back  map     Start  game menu\n"
+           "In the menus: sticks move the pointer, A clicks, B goes back, X is Enter.\n\n"
+           "PC: Alt+Enter switches fullscreen; in a window the menu bar has the options.";
 }
 
 const char *game_about_text(void)
