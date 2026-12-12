@@ -366,7 +366,12 @@ void rt_int21(void)
         break;
     case 0x33: cpu.r[R_EDX] &= ~0xff; break;
     case 0x35: set_es(SEL_CODE); cpu.r[R_EBX] = irq_get_vector(AL); break;
-    case 0x36: SETAX(64); SETBX(0xffff); SETCX(512); SETDX(0xffff); break;
+    case 0x36: {   /* free space: DL = 0 current drive, 1 A:, ...  A CD has none, and games tell the CD by that */
+        int d = DL ? DL - 1 : cur_drive;
+        if (d == CD_DRIVE) { SETAX(1); SETBX(0); SETCX(2048); SETDX(0x7fff); }
+        else { SETAX(64); SETBX(0xffff); SETCX(512); SETDX(0xffff); }
+        break;
+    }
     case 0x37: if (AL == 0) cpu.r[R_EDX] = (cpu.r[R_EDX] & ~0xff) | '/'; break;
     case 0x39: case 0x3a: case 0x3b: {
         char g[300], c[300], h[800];
